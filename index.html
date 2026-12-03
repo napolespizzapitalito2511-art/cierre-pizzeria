@@ -209,7 +209,11 @@ function calc(Cd,Ad,PAd){let b=0,any=false,pv=0;const r={},cs=(f,k)=>(Cd.cuts||[
 /* dinero esperado: usa el inventario contable si existe; si no, el de la auxiliar de caja. Con los dos, también compara. */
 const hasQ=d=>!!d&&!d.imp&&Object.values(d.inv||{}).some(v=>v&&v.quedan!==undefined&&v.quedan!==null&&v.quedan!=="");
 /* Se usa el PRIMER inventario que haya en cada fecha: el de la auxiliar contable si existe; si no, el de caja (pueden mezclarse). */
-function invM(c,a,a1,c1){const X=a&&a1?calc(c,ipMix(a,a1),a):null,K=c1&&c.inv&&!c.imp&&!c1.imp?calc(c,ipMix(c,c1),c):null,xo=!!(X&&X.any),ko=!!(K&&K.any);
+/* Masa familiar sin "Quedan" pero con porciones sueltas: significa 0 masas enteras (no que falte el conteo). */
+function fixF(d,alt){if(!d||!d.inv||d.imp||!(hasQ(d)||hasQ(alt)))return d;const f=d.inv.familiar||{};if(f.quedan!==undefined&&f.quedan!==null&&f.quedan!=="")return d;
+ const ok=v=>v!==undefined&&v!==null&&v!=="",por=ok(f.porciones)?f.porciones:alt?.inv?.familiar?.porciones;if(!ok(por))return d;
+ return{...d,inv:{...d.inv,familiar:{...f,quedan:"0",porciones:por}}}}
+function invM(c,a,a1,c1){[c,a,a1,c1]=[fixF(c,a),fixF(a,c),fixF(a1,c1),fixF(c1,a1)];const X=a&&a1?calc(c,ipMix(a,a1),a):null,K=c1&&c.inv&&!c.imp&&!c1.imp?calc(c,ipMix(c,c1),c):null,xo=!!(X&&X.any),ko=!!(K&&K.any);
  const s0=hasQ(a)?"contable":hasQ(c)?"caja":null,s1=hasQ(a1)?"contable":hasQ(c1)?"caja":null;let M=null,src=null,S0=null,S1=null;
  if(s0&&s1){S0=s0==="contable"?a:c;S1=s1==="contable"?a1:c1;const m=calc(c,ipMix(S0,S1),S0);if(m.any){M=m;src=s0===s1?s0:"mixto"}}
  return{M,src,s0,s1,S0,S1,K:ko?K:null,X:xo?X:null,dinv:xo&&ko?X.b-K.b:null}}
