@@ -393,7 +393,7 @@ async function prdXl(){if(typeof ExcelJS==="undefined")return toast("No se pudo 
 /* ---------- inventario y productos (día · calendario · caja vs contable · ventas · precios) ---------- */
 /* Regla: las ventas del día D se comparan con el inventario de D (inicial) y el de D+1 (final).
    Si falta el de la auxiliar contable en D o en D+1, se usan los dos de la auxiliar de caja. */
-let IP={tab:"dia",ss:null,f:null,a:null,b:null,tol:0,L:false,D:null,key:"",ed:null};
+let IP={cor:null,cv:{},cm:{},tab:"dia",ss:null,f:null,a:null,b:null,tol:0,L:false,D:null,key:"",ed:null};
 const IP_MAX=62,IPSEC=[["Pizzas",x=>MASAS.includes(x)],["Comidas",x=>catOf(x.k)==="Cocina"],["Bebidas",x=>catOf(x.k)==="Bebidas"]];
 const ipMix=(S0,S1)=>{const inv={};ALL.forEach(x=>{const o=S0.inv?.[x.k]||{},q=S1.inv?.[x.k]||{};inv[x.k]={...o,quedan:q.quedan,porciones:q.porciones}});return{inv}};
 const ipCmp=(k,c0,a0,c1,a1)=>{const g=d=>d?.inv?.[k]?.quedan,dI=ipHas(g(c0))&&ipHas(g(a0))?num(g(a0))-num(g(c0)):null,dF=ipHas(g(c1))&&ipHas(g(a1))?num(g(a1))-num(g(c1)):null;return dI===null&&dF===null?null:{dI,dF}};
@@ -414,7 +414,7 @@ async function ipLoad(){
  IP.b??=today();IP.a??=IP.b.slice(0,8)+"01";IP.f??=addD(today(),-1);
  if(IP.a>IP.b)IP.a=IP.b;if(addD(IP.a,IP_MAX-1)<IP.b)IP.b=addD(IP.a,IP_MAX-1);if(IP.b>today())IP.b=today();if(IP.f>today())IP.f=today();
  if(IP.tab==="ven"){await prdLoad();return}
- IP.L=true;IP.D=null;IP.ed=null;renderPanel();
+ IP.L=true;IP.D=null;IP.ed=null;if(!IP._keep){IP.cor=null;IP.cv={};IP.cm={}}renderPanel();
  if(IP.tab==="pre"){try{const d=await db.doc("precios/lista").get();PR=d.exists?(d.data().p||{}):{}}catch(e){}await loadReq();IP.L=false;renderPanel();return}
  const cal=IP.tab==="cal",a0=cal?IP.a:IP.f,b0=cal?IP.b:IP.f,key=[IP.tab,IP.ss.join(),a0,b0].join("|");IP.key=key;
  const q=async(c,x,y)=>(await db.collection(c).where("fecha",">=",x).where("fecha","<=",y).get()).docs.map(d=>({id:d.id,...d.data()}));
@@ -455,12 +455,29 @@ function ipCmpBlock(s,r){const hd=`<h2 style="margin:0 0 4px">${esc(s)} · ${ipD
  const rows=ALL.map(x=>{const k=x.k,v=[g(c0,k),g(a0,k),g(c1,k),g(a1,k)];if(!v.some(ipHas))return"";
   const dI=ipHas(v[0])&&ipHas(v[1])?num(v[1])-num(v[0]):null,dF=ipHas(v[2])&&ipHas(v[3])?num(v[3])-num(v[2]):null,bad=(dI!==null&&Math.abs(dI)>tol)||(dF!==null&&Math.abs(dF)>tol),none=dI===null&&dF===null;
   n++;if(none);else if(bad)ndif++;else nok++;
-  const c=x=>`<td class="n">${ipHas(x)?rd(num(x)):"–"}</td>`,dc=d=>`<td class="n" ${d!==null&&Math.abs(d)>tol?'style="color:var(--bad);font-weight:700"':""}>${d===null?"–":(d>0?"+":"")+rd(d)}</td>`;
-  return`<tr><td>${esc(prdName(x))}</td>${c(v[0])}${c(v[1])}${dc(dI)}${c(v[2])}${c(v[3])}${dc(dF)}<td>${none?`<span class="pill">Sin contable</span>`:bad?`<span class="pill pe" style="color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--card))">⚠ Difiere</span>`:`<span class="pill ok" style="background:color-mix(in srgb,var(--ok) 12%,var(--card))">✓ Coincide</span>`}</td></tr>`}).join("");
+  const ed=IP.cor===s,docs=[c0,a0,c1,a1],last=docs.flatMap(d=>(d?.corrs||[]).filter(q=>q.k===k)).sort((a,b)=>(a.t||0)-(b.t||0)).pop();
+  const c=(x,i)=>ed&&docs[i]?`<td class="n"><input class="cori" data-k="${k}" data-i="${i}" inputmode="decimal" value="${esc(String(IP.cv[k+"|"+i]??(ipHas(x)?x:"")))}" style="width:64px;text-align:right"></td>`:`<td class="n">${ipHas(x)?rd(num(x)):"–"}</td>`,dc=d=>`<td class="n" ${d!==null&&Math.abs(d)>tol?'style="color:var(--bad);font-weight:700"':""}>${d===null?"–":(d>0?"+":"")+rd(d)}</td>`;
+  return`<tr><td>${esc(prdName(x))}</td>${c(v[0],0)}${c(v[1],1)}${dc(dI)}${c(v[2],2)}${c(v[3],3)}${dc(dF)}<td>${none?`<span class="pill">Sin contable</span>`:bad?`<span class="pill pe" style="color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--card))">⚠ Difiere</span>`:`<span class="pill ok" style="background:color-mix(in srgb,var(--ok) 12%,var(--card))">✓ Coincide</span>`}</td><td style="min-width:150px">${ed?`<input class="corm" data-k="${k}" placeholder="Motivo (obligatorio si cambia)" value="${esc(IP.cm[k]||"")}" style="width:100%">`:last?`<small>${esc(last.motivo)}<br><span class="sub">${esc(last.por)} · ${esc(String(last.f||""))}</span></small>`:"<small class='sub'>–</small>"}</td></tr>`}).join("");
  const aviso=!a0&&!a1?"No hay inventario de la auxiliar contable en estas dos fechas: el cálculo usa los de caja."
   :!a0?"Falta el inventario contable del "+ipDl(r.f)+" (el inicial se toma del de caja).":!a1?"Falta el inventario contable del "+ipDl(addD(r.f,1))+" (el final se toma del de caja).":"";
  const miss=!c1?`El cierre de caja del ${ipDl(addD(r.f,1))} aún no está guardado.`:"";
- return`<div class="card">${hd}<p class="sub" style="margin:0 0 8px">Compara lo que contó la auxiliar de caja con lo que contó la contable. ${n?`<b style="color:var(--ok)">${nok} coinciden</b> · <b style="color:var(--bad)">${ndif} difieren</b>`:""}</p>${aviso||miss?`<p class="sub" style="color:var(--wr)">⚠ ${[aviso,miss].filter(Boolean).join(" ")}</p>`:""}<div class="sc"><table class="pm"><tr><th>Producto</th><th class="n">Inv. inicial<br>aux. caja</th><th class="n">Inv. inicial<br>aux. contable</th><th class="n">Diferencia<br>inicial</th><th class="n">Inv. final<br>aux. caja</th><th class="n">Inv. final<br>aux. contable</th><th class="n">Diferencia<br>final</th><th>Alerta</th></tr>${rows||`<tr><td colspan="8" class="sub">Sin inventarios guardados.</td></tr>`}</table></div><p class="sub" style="margin-top:6px">Si llegó mercancía entre el conteo de la mañana y el de la tarde, el de caja puede diferir por esa entrada. Use la tolerancia para ignorar diferencias pequeñas.</p></div>`}
+ return`<div class="card">${hd}${canCorr()?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px">${IP.cor===s?`<button class="btn" data-a="corok" data-s="${esc(s)}">💾 Guardar correcciones</button><button class="btn s" data-a="corno">Cancelar</button>`:`<button class="btn s" data-a="corgo" data-s="${esc(s)}">✏️ Realizar corrección</button>`}</div>${IP.cor===s?`<p class="sub" style="color:var(--wr)">Cambie cualquier conteo (de la cajera o de la contable) y escriba el motivo en la última columna. Sin motivo no se guarda.</p>`:""}`:""}<p class="sub" style="margin:0 0 8px">Compara lo que contó la auxiliar de caja con lo que contó la contable. ${n?`<b style="color:var(--ok)">${nok} coinciden</b> · <b style="color:var(--bad)">${ndif} difieren</b>`:""}</p>${aviso||miss?`<p class="sub" style="color:var(--wr)">⚠ ${[aviso,miss].filter(Boolean).join(" ")}</p>`:""}<div class="sc"><table class="pm"><tr><th>Producto</th><th class="n">Inv. inicial<br>aux. caja</th><th class="n">Inv. inicial<br>aux. contable</th><th class="n">Diferencia<br>inicial</th><th class="n">Inv. final<br>aux. caja</th><th class="n">Inv. final<br>aux. contable</th><th class="n">Diferencia<br>final</th><th>Alerta</th><th>Motivo de corrección</th></tr>${rows||`<tr><td colspan="9" class="sub">Sin inventarios guardados.</td></tr>`}</table></div><p class="sub" style="margin-top:6px">Si llegó mercancía entre el conteo de la mañana y el de la tarde, el de caja puede diferir por esa entrada. Use la tolerancia para ignorar diferencias pequeñas.</p></div>`}
+const canCorr=()=>["auxiliar","gerente","dueno"].includes(rol);
+async function corSave(s){const r=IP.D?.days.find(x=>x.s===s&&x.f===IP.f);if(!r||r.none)return;
+ const docs=[[r.c0,"caja"],[r.a0,"aux"],[r.c1,"caja"],[r.a1,"aux"]],lbl=["Inv. inicial caja","Inv. inicial contable","Inv. final caja","Inv. final contable"],ch={},err=[];
+ ALL.forEach(x=>{const k=x.k;[0,1,2,3].forEach(i=>{const d=docs[i][0];if(!d)return;const key=k+"|"+i;if(!(key in IP.cv))return;const nv=String(IP.cv[key]).trim(),old=d.inv?.[k]?.quedan;
+  if(nv===""||isNaN(num(nv)))return;if(ipHas(old)&&num(old)===num(nv))return;if(!ipHas(old)&&nv==="")return;
+  const m=(IP.cm[k]||"").trim();if(m.length<3){err.push(prdName(x));return}
+  (ch[i]??=[]).push({k,antes:ipHas(old)?String(old):"",despues:String(num(nv)),motivo:m,campo:lbl[i]})})});
+ if(err.length)return toast("Falta el motivo de: "+[...new Set(err)].join(", "));
+ const idx=Object.keys(ch);if(!idx.length)return toast("No hay cambios para guardar.");
+ try{const t=Date.now(),por=who(),f=today();
+  for(const i of idx){const[d,col]=docs[+i],inv={...(d.inv||{})};ch[i].forEach(q=>{inv[q.k]={...(inv[q.k]||{}),quedan:q.despues}});
+   const corrs=[...(d.corrs||[]),...ch[i].map(q=>({t,por,f,k:q.k,campo:q.campo,antes:q.antes,despues:q.despues,motivo:q.motivo}))];
+   await db.doc(col+"/"+d.id).update(cl({inv,corrs}))}
+  const cambios=idx.flatMap(i=>ch[i].map(q=>({l:prdName(ALL.find(x=>x.k===q.k))+" · "+q.campo,a:q.antes||"–",d:q.despues+" ("+q.motivo+")"})));
+  await logH("inv_correccion",`Corrigió inventario de ${s} (${ipDl(IP.f)}): ${cambios.length} cambio(s)`,cambios);
+  IP.cor=null;IP.cv={};IP.cm={};toast("Corrección guardada ✓");await ipLoad()}catch(e){toast("No se pudo guardar: "+(e?.message||e?.code||e))}}
 function ipCalHtml(){const D=IP.D,rs=s=>D.days.filter(x=>x.s===s);
  const cards=IP.ss.map(s=>{const ds=rs(s),lead=dow(D.a),ok=ds.filter(x=>x.rows);
   const cell=x=>{const[c,t]=ipSt(x),d=+x.f.slice(8),mn=d===1?" · "+MESES[+x.f.slice(5,7)-1].slice(0,3):"";const col=c==="bad"?"var(--bad)":c==="ok"?"var(--ok)":c==="wr"?"var(--wr)":"var(--mu)";
@@ -1319,6 +1336,8 @@ document.addEventListener("change",async e=>{const t=e.target;
  if(t.id==="ip_f"&&t.value){IP.f=t.value>today()?today():t.value;await ipLoad();return}
  if(t.id==="ip_a"&&t.value){IP.a=t.value;await ipLoad();return}
  if(t.id==="ip_b"&&t.value){IP.b=t.value>today()?today():t.value;await ipLoad();return}
+ if(t.classList?.contains("cori")){IP.cv[t.dataset.k+"|"+t.dataset.i]=t.value;return}
+ if(t.classList?.contains("corm")){IP.cm[t.dataset.k]=t.value;return}
  if(t.id==="ip_tol"){IP.tol=Math.max(0,num(t.value));renderPanel();return}
  if(t.id==="prd_s"){PRD.s=t.value;await prdLoad()}
  if(t.id==="prd_a"&&t.value){PRD.a=t.value;await prdLoad()}
@@ -1350,6 +1369,9 @@ document.addEventListener("click",async e=>{
  if(d.a==="ipt"){IP.tab=d.t;await ipLoad();return}
  if(d.a==="ipd"){IP.f=+d.w===0?addD(today(),-1):addD(IP.f,+d.w);if(IP.f>today())IP.f=today();await ipLoad();return}
  if(d.a==="ipm"){if(+d.w===0){IP.a=today().slice(0,8)+"01";IP.b=today()}else{const[y,m]=today().split("-").map(Number),pm=new Date(y,m-2,1).toLocaleDateString("en-CA").slice(0,7);IP.a=pm+"-01";IP.b=mEnd(pm)}await ipLoad();return}
+ if(d.a==="corgo"){IP.cor=d.s;IP.cv={};IP.cm={};renderPanel();return}
+ if(d.a==="corno"){IP.cor=null;IP.cv={};IP.cm={};renderPanel();return}
+ if(d.a==="corok"){await corSave(d.s);return}
  if(d.a==="ipx"){await ipXl();return}
  if(d.a==="ipgo"){IP.f=d.f;IP.ss=[d.s];IP.tab="dia";await ipLoad();return}
  if(d.a==="ipe"){IP.ed=d.k;renderPanel();return}
