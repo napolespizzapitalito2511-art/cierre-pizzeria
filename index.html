@@ -634,7 +634,7 @@ function openWA(text,title){WAM={text,title};const n=ls.get("pz_wa")||"";
 const banner=()=>`<div class="card" style="border-color:var(--ac);display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px"><span style="flex:1 1 200px;font-size:14px"><b>Hoy es lunes.</b> Recuerde enviar el reporte de la semana pasada por WhatsApp.</span><button class="sm" data-a="wk">Enviar reporte</button></div>`;
 
 /* ---------- estado del panel ---------- */
-let RNG={k:"7d",f:"",t:""},SF="Todas",RM=false,SV="sede",RTAB="ven",WV="total",PD=[],AX={},PL=false,unW=null,unP=null,PKEY="",CS={k:"fecha",d:-1},OROW={},TV={},HF={rol:"",q:""},HIS=[],PW,WK=[],RW={},IAQ="",IAR="",IAB=false,CHD={};
+let RNG={k:"7d",f:"",t:""},SF="Todas",RM=false,SV="sede",RTAB="ven",WV="total",PTV="total",PD=[],AX={},PL=false,unW=null,unP=null,PKEY="",CS={k:"fecha",d:-1},OROW={},TV={},HF={rol:"",q:""},HIS=[],PW,WK=[],RW={},IAQ="",IAR="",IAB=false,CHD={};
 const PRE=[["hoy","Hoy"],["ayer","Ayer"],["7d","Últimos 7 días"],["30d","Últimos 30 días"],["mes","Este mes"]];
 const dow=d=>{const[y,m,x]=d.split("-").map(Number);return(new Date(y,m-1,x).getDay()+6)%7};
 function range(){const t=today();let f,e;switch(RNG.k){case"hoy":f=e=t;break;case"ayer":f=e=addD(t,-1);break;case"7d":f=addD(t,-6);e=t;break;case"30d":f=addD(t,-29);e=t;break;case"mes":f=t.slice(0,8)+"01";e=t;break;default:f=RNG.f||addD(t,-6);e=RNG.t||t}
@@ -725,7 +725,10 @@ function prodHtml(cur,pr,r,sedes){
  const wdCard=wdCardHtml(cur,sedes,"ch-pwd","Unidades promedio por día de la semana",get,true);
  const t10=list.filter(x=>x.c>0).slice(0,10),mx=Math.max(1,...t10.map(x=>x.c));
  const topCard=`<div class="card"><h2>Productos más vendidos</h2>${t10.map(x=>`<div class="hb"><span>${esc(pName(x.k))}</span><div class="tr"><i tabindex="0" style="width:${Math.max(.5,x.c/mx*100)}%;background:var(--bar)" data-tt="${ttj(pName(x.k),[{c:"var(--bar)",n:"período anterior: "+fmtU(x.p),v:fmtU(x.c)+" u."}])}"></i></div><b>${fmtU(x.c)} <small class="sub">${chg(x.c,x.p)}</small></b></div>`).join("")}</div>`;
- const tbl=`<div class="card"><h2>Todos los productos</h2><div class="sc"><table><tr><th>Producto</th><th class="n">Unidades</th><th class="n">Período anterior</th><th class="n">Cambio</th><th class="n">Valor</th></tr>${list.filter(x=>x.c>0||x.p>0).map(x=>`<tr><td>${esc(pName(x.k))}</td><td class="n"><b>${fmtU(x.c)}</b></td><td class="n">${fmtU(x.p)}</td><td class="n">${chg(x.c,x.p)}</td><td class="n">${cop(x.v)}</td></tr>`).join("")}</table></div></div>`;
+ const multi=sedes.length>1,bys=PTV==="sede"&&multi,us=sedes.map(x=>U(cur.filter(z=>z.sede===x)).o),rows=list.filter(x=>x.c>0||x.p>0);
+ const hd=bys?`<th>Producto</th>${sedes.map(x=>`<th class="n">${esc(x)}</th>`).join("")}<th class="n">Total</th>`:`<th>Producto</th><th class="n">Unidades</th><th class="n">Período anterior</th><th class="n">Cambio</th><th class="n">Valor</th>`;
+ const bd=bys?rows.map(x=>`<tr><td>${esc(pName(x.k))}</td>${us.map(o=>`<td class="n">${o[x.k]?fmtU(o[x.k]):"–"}</td>`).join("")}<td class="n"><b>${fmtU(x.c)}</b></td></tr>`).join("")+`<tr><td><b>Total</b></td>${us.map(o=>`<td class="n"><b>${fmtU(sumU(o))}</b></td>`).join("")}<td class="n"><b>${fmtU(c.t)}</b></td></tr>`:rows.map(x=>`<tr><td>${esc(pName(x.k))}</td><td class="n"><b>${fmtU(x.c)}</b></td><td class="n">${fmtU(x.p)}</td><td class="n">${chg(x.c,x.p)}</td><td class="n">${cop(x.v)}</td></tr>`).join("");
+ const tbl=`<div class="card"><div class="flt" style="margin:0 0 6px;justify-content:space-between"><h2>Todos los productos</h2>${multi?`<span class="seg"><button class="${!bys?"on":""}" data-ptv="total">Total</button><button class="${bys?"on":""}" data-ptv="sede">Por sede</button></span>`:""}</div><div class="sc"><table><tr>${hd}</tr>${bd}</table></div></div>`;
  return`<div class="kp">${hero}${tiles}</div>${line}<div class="g2">${sedeCard}${mixCard}</div><div class="g2">${wdCard}${topCard}</div>${tbl}`}
 function alertsList(cur,r){const L=[],sedes=SF==="Todas"?sedesP():[SF],have=new Set(cur.map(x=>x.sede+"_"+x.fecha)),last=new Date().getHours()>=22?today():addD(today(),-1),miss=[];
  sedes.forEach(s=>{for(let i=r.n-1;i>=0;i--){const d=addD(r.f,i);if(d<=last&&!have.has(s+"_"+d))miss.push(s+" · "+dm(d))}});
@@ -1219,7 +1222,7 @@ async function setView(v){V=v;RM=false;CONF=false;hideTip();
  if(v==="reg"){await load();return}
  if(v==="emp"){await empLoad();return}
  if(v==="prd"){await ipLoad();return}
- if(v==="res"||v==="cie"){if(v==="res"){SV="sede";RTAB="ven";WV="total"}await subPanel();return}
+ if(v==="res"||v==="cie"){if(v==="res"){SV="sede";RTAB="ven";WV="total";PTV="total"}await subPanel();return}
  if(v==="sem"){PW??=mondayOf(today());renderPanel();await subWeek();renderPanel();return}
  if(v==="fac"){renderPanel();await loadFac();if(V==="fac")renderPanel();return}
  if(v==="mes"){CONFM=false;CONFR=false;ML=true;renderPanel();await loadMes();ML=false;if(V==="mes")renderPanel();return}
@@ -1261,7 +1264,7 @@ document.addEventListener("change",async e=>{const t=e.target;
 document.addEventListener("toggle",e=>{const t=e.target;if(t.dataset&&t.dataset.id)OPENS[t.dataset.id]=t.open},true);
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.id==="lp"||e.target.id==="lu"))document.querySelector('[data-a="login"]')?.click()});
 document.addEventListener("click",async e=>{
- const t=e.target.closest("[data-a],[data-v],[data-mode],[data-add],[data-del],[data-rk],[data-sv],[data-rt],[data-wv],[data-sort],[data-row],[data-hf],[data-w],[data-fm],[data-mm]")||e.target,d=t.dataset;
+ const t=e.target.closest("[data-a],[data-v],[data-mode],[data-add],[data-del],[data-rk],[data-sv],[data-rt],[data-wv],[data-ptv],[data-sort],[data-row],[data-hf],[data-w],[data-fm],[data-mm]")||e.target,d=t.dataset;
  if(RM&&!e.target.closest(".rng")){RM=false;if(["res","cie"].includes(V))renderPanel()}
  if(d.a==="wax"){if(t.classList.contains("modal")&&e.target!==t)return;$("modal").innerHTML="";WAM=null;return}
  if(d.mode){MODE=d.mode==="x"?null:d.mode;CONF=false;render();window.scrollTo(0,0);return}
@@ -1289,6 +1292,7 @@ document.addEventListener("click",async e=>{
  if(d.sv){SV=d.sv;renderPanel()}
  if(d.rt){RTAB=d.rt;renderPanel();window.scrollTo(0,0)}
  if(d.wv){WV=d.wv;renderPanel()}
+ if(d.ptv){PTV=d.ptv;renderPanel()}
  if(d.sort){CS=CS.k===d.sort?{k:CS.k,d:-CS.d}:{k:d.sort,d:-1};renderPanel()}
  if(d.row){OROW[d.row]=!OROW[d.row];renderPanel()}
  if(d.hf!==undefined&&t.dataset.hf!==undefined){HF.rol=d.hf;renderPanel()}
