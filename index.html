@@ -279,14 +279,14 @@ function derived(){
 }
 
 /* ---------- barra superior ---------- */
-const TABS=()=>{const t=[["reg","Registro"]];if(canPanel()){if(canCua())t.push(["prd","Inventario y productos"],["emp","Consumos empleados"]);t.push(["res","Resumen"],["cie","Cierres"],["sem","Semana"],["fac","Facturas"]);if(rol!=="administrador")t.push(["mes","Cierre de período"]);if(canApprove())t.push(["cor","Correcciones"]);if(rol==="dueno")t.push(["his","Historial"]);if(rol==="dueno")t.push(["usr","Usuarios"])}return t};
+const TABS=()=>{const t=[["reg","Registro"]];if(canPanel()){if(canCua())t.push(["prd","Inventario y productos"],["emp","Consumos empleados"]);t.push(["res","Resumen de ventas"],["cie","Cierres"],["fac","Facturas"]);if(rol!=="administrador")t.push(["mes","Cierre de período"]);if(canApprove())t.push(["cor","Correcciones"]);if(rol==="dueno")t.push(["his","Historial"]);if(rol==="dueno")t.push(["usr","Usuarios"])}return t};
 const canApprove=()=>["administrador","gerente","dueno"].includes(rol);
 let NCOR=0;
-const TGRP=[["Hoy",[["reg","📝","Registro diario"]]],["Ventas y cierres",[["prd","📦","Inventario y productos"],["emp","🍽️","Consumos empleados"],["res","📈","Resumen"],["cie","🧾","Cierres"],["sem","📅","Semana"]]],["Dinero",[["fac","🧮","Facturas"],["mes","🗓️","Cierre de período"]]],["Control",[["cor","✏️","Correcciones"],["his","🕘","Historial"],["usr","👥","Usuarios"]]]];
+const TGRP=[["Hoy",[["reg","📝","Registro diario"]]],["Ventas y cierres",[["res","📈","Resumen de ventas"],["prd","📦","Inventario y productos"],["emp","🍽️","Consumos empleados"],["cie","🧾","Cierres"]]],["Dinero",[["fac","🧮","Facturas"],["mes","🗓️","Cierre de período"]]],["Control",[["cor","✏️","Correcciones"],["his","🕘","Historial"],["usr","👥","Usuarios"]]]];
 const VT=k=>{for(const[,it]of TGRP){const z=it.find(a=>a[0]===k);if(z)return z[2]}return""};
 function topHtml(){const pan=canPanel(),T=TABS();
- const drawer=pan?`<div class="ov" data-a="navx"></div><nav class="dr" id="dr"><div class="drh"><b>🍕 Cierre diario</b><button class="s sm" data-a="navx" aria-label="Cerrar menú">✕</button></div><div class="dru"><b>${esc(me.nombre||"")}</b><small>${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</small></div>${TGRP.map(([n,its])=>{const L=its.filter(z=>T.some(t=>t[0]===z[0]));return L.length?`<div class="drg">${n}</div>`+L.map(([k,i,t])=>`<button class="dri ${V===k?"on":""}" data-v="${k}"><span>${i}</span>${t}${k==="cor"&&NCOR?`<span class="badge">${NCOR}</span>`:""}</button>`).join(""):""}).join("")}<div class="drf"><button class="s" data-a="logout">Salir</button></div></nav>`:"";
- return`<div class="top"><div class="r1">${pan?`<button class="s mbtn" data-a="nav" aria-label="Abrir menú">☰${NCOR?`<i class="dot"></i>`:""}</button>`:""}<span class="brand">${pan?esc(VT(V)||"Cierre diario"):"🍕 Cierre diario"}</span><span class="who">${esc(me.nombre||"")} · ${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</span>${pan?"":`<button class="s sm" data-a="logout">Salir</button>`}</div>${drawer}</div>`}
+ const drawer=pan?`<div class="ov" data-a="navx"></div><nav class="dr" id="dr"><div class="drh"><b>🍕 Cierre diario</b><button class="s sm" data-a="navx" aria-label="Cerrar menú">✕</button></div><div class="dru"><b>${esc(me.nombre||"")}</b><small>${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</small></div>${TGRP.map(([n,its])=>{const L=its.filter(z=>T.some(t=>t[0]===z[0]));return L.length?`<div class="drg">${n}</div>`+L.map(([k,i,t])=>`<button class="dri ${V===k||(k==="cie"&&V==="sem")?"on":""}" data-v="${k}"><span>${i}</span>${t}${k==="cor"&&NCOR?`<span class="badge">${NCOR}</span>`:""}</button>`).join(""):""}).join("")}<div class="drf"><button class="s" data-a="logout">Salir</button></div></nav>`:"";
+ return`<div class="top"><div class="r1">${pan?`<button class="s mbtn" data-a="nav" aria-label="Abrir menú">☰${NCOR?`<i class="dot"></i>`:""}</button>`:""}<span class="brand">${pan?esc(VT(V==="sem"?"cie":V)||"Cierre diario"):"🍕 Cierre diario"}</span><span class="who">${esc(me.nombre||"")} · ${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</span>${pan?"":`<button class="s sm" data-a="logout">Salir</button>`}</div>${drawer}</div>`}
 
 /* ---------- productos por día (cantidades; el valor aparece al pasar el mouse) ---------- */
 let PRD={s:null,a:null,b:null,L:false,D:null};
@@ -634,7 +634,7 @@ function openWA(text,title){WAM={text,title};const n=ls.get("pz_wa")||"";
 const banner=()=>`<div class="card" style="border-color:var(--ac);display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px"><span style="flex:1 1 200px;font-size:14px"><b>Hoy es lunes.</b> Recuerde enviar el reporte de la semana pasada por WhatsApp.</span><button class="sm" data-a="wk">Enviar reporte</button></div>`;
 
 /* ---------- estado del panel ---------- */
-let RNG={k:"7d",f:"",t:""},SF="Todas",RM=false,SV="total",PD=[],AX={},PL=false,unW=null,unP=null,PKEY="",CS={k:"fecha",d:-1},OROW={},TV={},HF={rol:"",q:""},HIS=[],PW,WK=[],RW={},IAQ="",IAR="",IAB=false,CHD={};
+let RNG={k:"7d",f:"",t:""},SF="Todas",RM=false,SV="sede",RTAB="ven",WV="total",PD=[],AX={},PL=false,unW=null,unP=null,PKEY="",CS={k:"fecha",d:-1},OROW={},TV={},HF={rol:"",q:""},HIS=[],PW,WK=[],RW={},IAQ="",IAR="",IAB=false,CHD={};
 const PRE=[["hoy","Hoy"],["ayer","Ayer"],["7d","Últimos 7 días"],["30d","Últimos 30 días"],["mes","Este mes"]];
 const dow=d=>{const[y,m,x]=d.split("-").map(Number);return(new Date(y,m-1,x).getDay()+6)%7};
 function range(){const t=today();let f,e;switch(RNG.k){case"hoy":f=e=t;break;case"ayer":f=e=addD(t,-1);break;case"7d":f=addD(t,-6);e=t;break;case"30d":f=addD(t,-29);e=t;break;case"mes":f=t.slice(0,8)+"01";e=t;break;default:f=RNG.f||addD(t,-6);e=RNG.t||t}
@@ -653,7 +653,7 @@ async function subPanel(force){const r=range(),k=r.pf+"|"+r.e;if(unP&&PKEY===k&&
  if(unP){unP();unP=null}PKEY=k;PL=true;renderPanel();await loadImpD(r);
  try{unP=db.collection("caja").where("fecha",">=",r.pf).where("fecha","<=",addD(r.e,1)).onSnapshot(async q=>{PD=mergePD(q.docs.map(d=>d.data()));await loadAux(r);PL=false;if(["res","cie"].includes(V))renderPanel()},()=>{PL=false;if(["res","cie"].includes(V))renderPanel()})}catch(e){PL=false;renderPanel()}}
 function mkRows(docs){const cm={};PD.forEach(x=>{cm[x.sede+"_"+x.fecha]=x});return docs.filter(c=>SF==="Todas"?sedesP().includes(c.sede):c.sede===SF).map(c=>{const a=AX[c.sede+"_"+c.fecha],p=AX[c.sede+"_"+addD(c.fecha,1)],v=venta(c),sm=l=>(c[l]||[]).reduce((x,y)=>x+num(y.valor),0),I=invM(c,a,p,cm[c.sede+"_"+addD(c.fecha,1)]),M=I.M,ok=!!M;
- return{c,sede:c.sede,fecha:c.fecha,v,ef:num(c.ef),dat:num(c.dat),fa:num(c.fa),tr:num(c.tr),dc:zdif(c),debe:ok?M.n:null,da:ok?v-M.n:null,src:I.src,dinv:I.dinv,desc:sm("desc"),cons:sm("cons"),cort:sm("cort"),notas:c.notas||"",hasAux:!!a}})}
+ return{c,sede:c.sede,fecha:c.fecha,v,ef:num(c.ef),dat:num(c.dat),fa:num(c.fa),tr:num(c.tr),dc:zdif(c),debe:ok?M.n:null,da:ok?v-M.n:null,u:ok?M.r:null,ub:ok?M.b:0,src:I.src,dinv:I.dinv,desc:sm("desc"),cons:sm("cons"),cort:sm("cort"),notas:c.notas||"",hasAux:!!a}})}
 function pdata(){const r=range();return{r,cur:mkRows(PD.filter(c=>c.fecha>=r.f&&c.fecha<=r.e)),pr:mkRows(PD.filter(c=>c.fecha>=r.pf&&c.fecha<=r.pe))}}
 const agg=rs=>{const a={v:0,ef:0,dat:0,fa:0,tr:0,desc:0,cons:0,cort:0,n:rs.length,dif:0,absd:0,dias:new Set()};rs.forEach(x=>{a.v+=x.v;a.ef+=x.ef;a.dat+=x.dat;a.fa+=x.fa;a.tr+=x.tr;a.desc+=x.desc;a.cons+=x.cons;a.cort+=x.cort;a.dias.add(x.fecha);if(x.dc!==null&&Math.round(x.dc)!==0){a.dif++;a.absd+=Math.abs(x.dc)}});return a};
 function dlt(c,p,good=true){if(!p&&!c)return`<span class="dl z">– sin datos del período anterior</span>`;if(!p)return`<span class="dl z">sin datos del período anterior</span>`;const pc=(c-p)/p*100,up=pc>=0,cl_=Math.abs(pc)<.5?"z":(up===good?"up":"dn");return`<span class="dl ${cl_}">${up?"▲":"▼"} ${Math.abs(pc).toFixed(1).replace(".",",")}% vs período anterior</span>`}
@@ -664,10 +664,28 @@ const ttj=(t,r)=>esc(JSON.stringify({t,r}));
 function filtBar(){return`<div class="flt"><div class="rng"><button class="s" data-a="rm">📅 ${rangeLabel()} ▾</button>${RM?`<div class="menu">${PRE.map(([k,n])=>`<button data-rk="${k}"><span class="ck">${RNG.k===k?"✓":""}</span>${n}</button>`).join("")}<div class="ft"><small class="sub">Rango personalizado</small><input type="date" id="rf" value="${range().f}"><input type="date" id="rt" value="${range().e}"><button class="sm" data-a="rapply">Aplicar</button></div></div>`:""}</div>${me.sede==="Todas"?`<select id="sf"><option>Todas</option>${SEDES.map(s=>`<option ${SF===s?"selected":""}>${s}</option>`).join("")}</select>`:""}<button class="s" data-a="xlopen">⬇ Descargar Excel</button><span class="live">● en vivo</span></div>`}
 const sedeColor=s=>`var(--s${SEDES.indexOf(s)+1})`;
 /* ---------- resumen ---------- */
+/* ---------- resumen de ventas: pestañas Ventas · Ventas de productos · Alertas ---------- */
+const sumU=u=>u?Object.values(u).reduce((q,v)=>q+(v||0),0):null;
+const pName=k=>{const m=MASAS.find(x=>x.k===k);return m?"Pizza "+m.s.toLowerCase():nameOf(k)};
+const chg=(c,p)=>p?`${c>=p?"▲":"▼"} ${Math.abs((c-p)/p*100).toFixed(0)}%`:(c?"nuevo":"–");
+function wdCardHtml(cur,sedes,id,title,get,u){const multi=sedes.length>1,by=WV==="sede"&&multi,labels=DN.map(x=>x[0].toUpperCase()+x.slice(1));
+ const av=rs=>{const dt={};rs.forEach(x=>{const v=get(x);if(v===null||v===undefined)return;dt[x.fecha]=(dt[x.fecha]||0)+v});const w=[0,0,0,0,0,0,0],c=[0,0,0,0,0,0,0];Object.entries(dt).forEach(([d,v])=>{w[dow(d)]+=v;c[dow(d)]++});return w.map((v,i)=>c[i]?v/c[i]:0)};
+ CHD[id]=by?{type:"cols",labels,groups:sedes.map(s=>({n:s,c:sedeColor(s),vals:av(cur.filter(z=>z.sede===s))})),u,aria:title}:{type:"cols",labels,vals:av(cur),u,aria:title};
+ return`<div class="card"><div class="flt" style="margin:0 0 6px;justify-content:space-between"><h2>${title}</h2>${multi?`<span class="seg"><button class="${!by?"on":""}" data-wv="total">Total</button><button class="${by?"on":""}" data-wv="sede">Por sede</button></span>`:""}</div>${by?`<div class="lg">${sedes.map(s=>`<span><i class="ln" style="background:${sedeColor(s)}"></i>${s}</span>`).join("")}</div>`:""}<div class="ch" id="${id}" style="margin-top:8px"></div></div>`}
+function lineCardHtml(id,title,days,cur,pr,r,sedes,get,u){const multi=sedes.length>1,by=SV==="sede"&&multi,ds=(rs,d)=>{const x=rs.filter(z=>z.fecha===d&&get(z)!==null);return x.length?x.reduce((q,z)=>q+get(z),0):null};
+ let ser,lg;if(by){ser=sedes.map(s=>({n:s,c:sedeColor(s),v:days.map(d=>ds(cur.filter(z=>z.sede===s),d))}));lg=sedes.map(s=>`<span><i class="ln" style="background:${sedeColor(s)}"></i>${s}</span>`).join("")}
+ else{ser=[{n:"Período anterior",c:"var(--prev)",v:days.map((_,i)=>ds(pr,addD(r.pf,i))),prev:true},{n:"Este período",c:"var(--ac)",v:days.map(d=>ds(cur,d)),main:true}];lg=`<span><i class="ln" style="background:var(--ac)"></i>Este período</span><span><i class="ln" style="background:var(--prev)"></i>Período anterior</span>`}
+ CHD[id]={type:"line",labels:days,series:ser,area:!by,u,aria:title};const tv=TV[id],f=v=>v===null?"–":u?fmtU(v):cop(v);
+ const tab=`<div class="sc"><table><tr><th>Fecha</th>${ser.map(x=>`<th class="n">${x.n}</th>`).join("")}</tr>${days.map((d,i)=>`<tr><td>${dm(d)} ${DN[dow(d)]}</td>${ser.map(x=>`<td class="n">${f(x.v[i])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+ return`<div class="card"><div class="flt" style="margin:0 0 6px;justify-content:space-between"><h2>${title}</h2><span style="display:flex;gap:8px;flex-wrap:wrap">${multi?`<span class="seg"><button class="${!by?"on":""}" data-sv="total">Total</button><button class="${by?"on":""}" data-sv="sede">Por sede</button></span>`:""}<button class="s sm" data-a="tv" data-t="${id}">${tv?"Ver gráfico":"Ver tabla"}</button></span></div><div class="lg">${lg}</div>${tv?tab:`<div class="ch" id="${id}"></div>`}</div>`}
 function resHtml(){
- const{r,cur,pr}=pdata(),a=agg(cur),p=agg(pr),sedes=SF==="Todas"?sedesP():[SF];
+ const{r,cur,pr}=pdata(),a=agg(cur),p=agg(pr),sedes=SF==="Todas"?sedesP():[SF],AL=alertsList(cur,r);
+ const tabs=`<div class="seg" style="margin-bottom:10px"><button class="${RTAB==="ven"?"on":""}" data-rt="ven">Ventas</button><button class="${RTAB==="prod"?"on":""}" data-rt="prod">Ventas de productos</button><button class="${RTAB==="ale"?"on":""}" data-rt="ale">Alertas${AL.length?` <span class="badge">${AL.length}</span>`:""}</button></div>`;
+ const body=RTAB==="ale"?alertsHtml(AL):RTAB==="prod"?prodHtml(cur,pr,r,sedes):ventasHtml(cur,pr,r,a,p,sedes);
+ return`<div class="${PL?"dim":""}">${tabs}${filtBar()}${body}</div>`}
+function ventasHtml(cur,pr,r,a,p,sedes){
  const days=Array.from({length:r.n},(_,i)=>addD(r.f,i)),dsum=(rs,d)=>{const x=rs.filter(z=>z.fecha===d);return x.length?x.reduce((q,z)=>q+z.v,0):null};
- const tot=days.map(d=>dsum(cur,d)),ptot=days.map((_,i)=>dsum(pr,addD(r.pf,i)));
+ const tot=days.map(d=>dsum(cur,d));
  const avg=a.dias.size?a.v/a.dias.size:0,pavg=p.dias.size?p.v/p.dias.size:0,out=a.desc+a.cons+a.cort,pout=p.desc+p.cons+p.cort;
  const hoy=today(),dEsp=days.filter(d=>d<=hoy).length*sedes.length;
  const hero=`<div class="hero"><div class="lab">Ventas · ${rangeLabel()}</div><div class="v">${cop(a.v)}</div>${dlt(a.v,p.v)}${spark(tot.map(x=>x||0))}</div>`;
@@ -675,29 +693,41 @@ function resHtml(){
   <div class="tile"><div class="lab">Descuentos, consumos y cortesías</div><div class="v">${cop(out)}</div>${dlt(out,pout,false)}<div class="lab">${a.v?(out/a.v*100).toFixed(1).replace(".",","):"0"}% de las ventas</div></div>
   <div class="tile"><div class="lab">Diferencias con la Z</div><div class="v">${a.dif?cop(a.absd):"Sin diferencias"}</div><div class="lab">${a.dif?a.dif+" cierre(s) no cuadran con la Z":"Todos cuadran"}</div></div>
   <div class="tile"><div class="lab">Cierres registrados</div><div class="v">${a.n}<span class="lab"> de ${dEsp}</span></div><div class="lab">${dEsp?Math.round(a.n/dEsp*100):0}% de cumplimiento</div></div></div>`;
- /* línea */
- let ser,lg;const multi=sedes.length>1;
- if(SV==="sede"&&multi){ser=sedes.map(s=>({n:s,c:sedeColor(s),v:days.map(d=>dsum(cur.filter(z=>z.sede===s),d))}));lg=sedes.map(s=>`<span><i class="ln" style="background:${sedeColor(s)}"></i>${s}</span>`).join("")}
- else{ser=[{n:"Período anterior",c:"var(--prev)",v:ptot,prev:true},{n:"Este período",c:"var(--ac)",v:tot,main:true}];lg=`<span><i class="ln" style="background:var(--ac)"></i>Este período</span><span><i class="ln" style="background:var(--prev)"></i>Período anterior</span>`}
- CHD["ch-line"]={type:"line",labels:days,series:ser,area:!(SV==="sede"&&multi),aria:"Ventas por día en el período seleccionado"};
- const tv=TV.line,ltab=`<div class="sc"><table><tr><th>Fecha</th>${ser.filter(s=>!s.prev||true).map(s=>`<th class="n">${s.n}</th>`).join("")}</tr>${days.map((d,i)=>`<tr><td>${dm(d)} ${DN[dow(d)]}</td>${ser.map(s=>`<td class="n">${s.v[i]===null?"–":cop(s.v[i])}</td>`).join("")}</tr>`).join("")}</table></div>`;
- const line=`<div class="card"><div class="flt" style="margin:0 0 6px;justify-content:space-between"><h2>Ventas por día</h2><span style="display:flex;gap:8px;flex-wrap:wrap">${multi?`<span class="seg"><button class="${SV==="total"?"on":""}" data-sv="total">Total</button><button class="${SV==="sede"?"on":""}" data-sv="sede">Por sede</button></span>`:""}<button class="s sm" data-a="tv" data-t="line">${tv?"Ver gráfico":"Ver tabla"}</button></span></div><div class="lg">${lg}</div>${tv?ltab:`<div class="ch" id="ch-line"></div>`}</div>`;
- /* sedes */
+ const line=lineCardHtml("ch-line","Ventas por día",days,cur,pr,r,sedes,x=>x.v,false);
  const bySede=sedes.map(s=>({s,v:cur.filter(z=>z.sede===s).reduce((q,z)=>q+z.v,0)})),mx=Math.max(1,...bySede.map(x=>x.v));
  const sedeCard=`<div class="card"><h2>Ventas por sede</h2>${bySede.map(x=>`<div class="hb"><span>${x.s}</span><div class="tr"><i tabindex="0" style="width:${Math.max(.5,x.v/mx*100)}%;background:${sedeColor(x.s)}" data-tt="${ttj(x.s,[{c:sedeColor(x.s),n:a.v?Math.round(x.v/a.v*100)+"% del total":"",v:cop(x.v)}])}"></i></div><b>${cop(x.v)}</b></div>`).join("")}</div>`;
- /* medios de pago */
  const pm=[["Efectivo",a.ef,"var(--p1)"],["Datáfono",a.dat,"var(--p4)"],["Transferencias",a.tr,"var(--p3)"],["Facturas",a.fa,"var(--p2)"]],pt=a.ef+a.dat+a.fa+a.tr;
  const payCard=`<div class="card"><h2>Medios de pago</h2><div class="sb" style="margin-top:12px" role="img" aria-label="${esc(pm.map(x=>`${x[0]} ${cop(x[1])}`).join(", "))}">${pt?pm.filter(x=>x[1]>0).map(x=>{const pc=x[1]/pt*100;return`<i tabindex="0" style="width:${pc}%;background:${x[2]}${x[0]==="Transferencias"||x[0]==="Datáfono"?";color:#0b0b0b":""}" data-tt="${ttj(x[0],[{c:x[2],n:Math.round(pc)+"%",v:cop(x[1])}])}">${pc>=12?Math.round(pc)+"%":""}</i>`}).join(""):`<i style="width:100%;background:var(--soft);color:var(--mu)">Sin datos</i>`}</div><div class="lg">${pm.map(x=>`<span><i style="background:${x[2]}"></i>${x[0]}</span>`).join("")}</div></div>`;
- /* día de la semana */
- const dt={};cur.forEach(x=>{dt[x.fecha]=(dt[x.fecha]||0)+x.v});const wd=[0,0,0,0,0,0,0],wc=[0,0,0,0,0,0,0];Object.entries(dt).forEach(([d,v])=>{wd[dow(d)]+=v;wc[dow(d)]++});
- CHD["ch-wd"]={type:"cols",labels:DN.map(x=>x[0].toUpperCase()+x.slice(1)),vals:wd.map((v,i)=>wc[i]?v/wc[i]:0),aria:"Venta promedio por día de la semana"};
- const wdCard=`<div class="card"><h2>Venta promedio por día de la semana</h2><div class="ch" id="ch-wd" style="margin-top:8px"></div></div>`;
+ const wdCard=wdCardHtml(cur,sedes,"ch-wd","Venta promedio por día de la semana",x=>x.v,false);
  const mxo=Math.max(1,a.desc,a.cons,a.cort);
  const outCard=`<div class="card"><h2>Descuentos, consumos y cortesías</h2>${[["Descuentos",a.desc],["Consumos",a.cons],["Cortesías",a.cort]].map(([n,v])=>`<div class="hb"><span>${n}</span><div class="tr"><i tabindex="0" style="width:${Math.max(.5,v/mxo*100)}%;background:var(--bar)" data-tt="${ttj(n,[{c:"var(--bar)",n:a.v?(v/a.v*100).toFixed(1).replace(".",",")+"% de las ventas":"",v:cop(v)}])}"></i></div><b>${cop(v)}</b></div>`).join("")}</div>`;
  const fx=FXR.filter(z=>z.fecha>=r.f&&z.fecha<=r.e&&sedes.includes(z.sede)),gc=k=>fx.filter(z=>z.categoria===k).reduce((q,z)=>q+num(z.valor),0),gT=fx.reduce((q,z)=>q+num(z.valor),0),pc=v=>a.v?(v/a.v*100).toFixed(1).replace(".",",")+"% de las ventas":"–";
  const gasCard=`<div class="card"><h2>Gastos del período (facturas)</h2><div class="tiles" style="margin-top:10px"><div class="tile"><div class="lab">Total gastos</div><div class="v">${cop(gT)}</div><div class="lab">${pc(gT)}</div></div><div class="tile"><div class="lab">Compras (gastos de venta)</div><div class="v">${cop(gc("Gastos de venta"))}</div><div class="lab">${pc(gc("Gastos de venta"))}</div></div><div class="tile"><div class="lab">Nómina</div><div class="v">${cop(gc("Nómina"))}</div><div class="lab">${pc(gc("Nómina"))}</div></div><div class="tile"><div class="lab">Consumo de empleados y socios</div><div class="v">${cop(a.cons)}</div><div class="lab">${pc(a.cons)}</div></div></div>${fx.length?"":`<p class="sub" style="margin-top:8px">Aún no hay facturas registradas en este período.</p>`}</div>`;
- return`<div class="${PL?"dim":""}">${filtBar()}<div class="kp">${hero}${tiles}</div>${alertsHtml(cur,r)}${gasCard}${line}<div class="g2">${sedeCard}${payCard}</div><div class="g2">${wdCard}${outCard}</div></div>`}
-function alertsHtml(cur,r){const L=[],sedes=SF==="Todas"?sedesP():[SF],have=new Set(cur.map(x=>x.sede+"_"+x.fecha)),last=new Date().getHours()>=22?today():addD(today(),-1),miss=[];
+ return`<div class="kp">${hero}${tiles}</div>${gasCard}${line}<div class="g2">${sedeCard}${payCard}</div><div class="g2">${wdCard}${outCard}</div>`}
+/* Ventas de productos: las mismas comparativas, pero en unidades (consumo del inventario de cada día) */
+function prodHtml(cur,pr,r,sedes){
+ const U=rs=>{const o={};let n=0,val=0;const dias=new Set();rs.forEach(x=>{if(!x.u)return;n++;val+=x.ub||0;dias.add(x.fecha);Object.entries(x.u).forEach(([k,v])=>{if(v!==null)o[k]=(o[k]||0)+v})});return{o,n,val,dias,t:sumU(o)}};
+ const c=U(cur),p=U(pr),days=Array.from({length:r.n},(_,i)=>addD(r.f,i)),get=x=>x.u?sumU(x.u):null;
+ const daily=days.map(d=>{const x=cur.filter(z=>z.fecha===d&&z.u);return x.length?x.reduce((q,z)=>q+sumU(z.u),0):0});
+ const avg=c.dias.size?c.t/c.dias.size:0,pavg=p.dias.size?p.t/p.dias.size:0;
+ const list=Object.keys({...c.o,...p.o}).map(k=>({k,c:c.o[k]||0,p:p.o[k]||0,v:(c.o[k]||0)*P(k)})).sort((x,y)=>y.c-x.c),top=list.find(x=>x.c>0);
+ if(!c.n)return`<div class="card"><h2>Ventas de productos</h2><p class="sub" style="margin-top:8px">No hay inventarios completos en este período: para calcular lo vendido se necesita el inventario del día y el del día siguiente.</p></div>`;
+ const hero=`<div class="hero"><div class="lab">Unidades vendidas · ${rangeLabel()}</div><div class="v">${fmtU(c.t)}</div>${dlt(c.t,p.t)}${spark(daily)}</div>`;
+ const tiles=`<div class="tiles"><div class="tile"><div class="lab">Promedio de unidades por día</div><div class="v">${fmtU(avg)}</div>${dlt(avg,pavg)}</div>
+  <div class="tile"><div class="lab">Producto más vendido</div><div class="v" style="font-size:20px">${top?esc(pName(top.k)):"–"}</div><div class="lab">${top?fmtU(top.c)+" unidades":""}</div></div>
+  <div class="tile"><div class="lab">Productos con ventas</div><div class="v">${list.filter(x=>x.c>0).length}</div><div class="lab">de ${ALL.length}</div></div>
+  <div class="tile"><div class="lab">Valor de lo vendido</div><div class="v">${cop(c.val)}</div>${dlt(c.val,p.val)}<div class="lab">según inventario y precios</div></div></div>`;
+ const line=lineCardHtml("ch-pline","Unidades vendidas por día",days,cur,pr,r,sedes,get,true);
+ const bs=sedes.map(s=>({s,v:sumU(U(cur.filter(z=>z.sede===s)).o)})),mxs=Math.max(1,...bs.map(x=>x.v));
+ const sedeCard=`<div class="card"><h2>Unidades por sede</h2>${bs.map(x=>`<div class="hb"><span>${x.s}</span><div class="tr"><i tabindex="0" style="width:${Math.max(.5,x.v/mxs*100)}%;background:${sedeColor(x.s)}" data-tt="${ttj(x.s,[{c:sedeColor(x.s),n:c.t?Math.round(x.v/c.t*100)+"% del total":"",v:fmtU(x.v)+" u."}])}"></i></div><b>${fmtU(x.v)}</b></div>`).join("")}</div>`;
+ const cats={Pizzas:0,Bebidas:0,Comidas:0};list.forEach(x=>{cats[{Masas:"Pizzas",Cocina:"Comidas"}[catOf(x.k)]||catOf(x.k)]+=x.c});const cc={Pizzas:"var(--p1)",Bebidas:"var(--p4)",Comidas:"var(--p2)"};
+ const mixCard=`<div class="card"><h2>Mezcla de productos</h2><div class="sb" style="margin-top:12px">${c.t?Object.entries(cats).filter(x=>x[1]>0).map(([n,v])=>{const pc=v/c.t*100;return`<i tabindex="0" style="width:${pc}%;background:${cc[n]};color:#0b0b0b" data-tt="${ttj(n,[{c:cc[n],n:Math.round(pc)+"%",v:fmtU(v)+" u."}])}">${pc>=12?Math.round(pc)+"%":""}</i>`}).join(""):`<i style="width:100%;background:var(--soft);color:var(--mu)">Sin datos</i>`}</div><div class="lg">${Object.keys(cats).map(n=>`<span><i style="background:${cc[n]}"></i>${n}</span>`).join("")}</div></div>`;
+ const wdCard=wdCardHtml(cur,sedes,"ch-pwd","Unidades promedio por día de la semana",get,true);
+ const t10=list.filter(x=>x.c>0).slice(0,10),mx=Math.max(1,...t10.map(x=>x.c));
+ const topCard=`<div class="card"><h2>Productos más vendidos</h2>${t10.map(x=>`<div class="hb"><span>${esc(pName(x.k))}</span><div class="tr"><i tabindex="0" style="width:${Math.max(.5,x.c/mx*100)}%;background:var(--bar)" data-tt="${ttj(pName(x.k),[{c:"var(--bar)",n:"período anterior: "+fmtU(x.p),v:fmtU(x.c)+" u."}])}"></i></div><b>${fmtU(x.c)} <small class="sub">${chg(x.c,x.p)}</small></b></div>`).join("")}</div>`;
+ const tbl=`<div class="card"><h2>Todos los productos</h2><div class="sc"><table><tr><th>Producto</th><th class="n">Unidades</th><th class="n">Período anterior</th><th class="n">Cambio</th><th class="n">Valor</th></tr>${list.filter(x=>x.c>0||x.p>0).map(x=>`<tr><td>${esc(pName(x.k))}</td><td class="n"><b>${fmtU(x.c)}</b></td><td class="n">${fmtU(x.p)}</td><td class="n">${chg(x.c,x.p)}</td><td class="n">${cop(x.v)}</td></tr>`).join("")}</table></div></div>`;
+ return`<div class="kp">${hero}${tiles}</div>${line}<div class="g2">${sedeCard}${mixCard}</div><div class="g2">${wdCard}${topCard}</div>${tbl}`}
+function alertsList(cur,r){const L=[],sedes=SF==="Todas"?sedesP():[SF],have=new Set(cur.map(x=>x.sede+"_"+x.fecha)),last=new Date().getHours()>=22?today():addD(today(),-1),miss=[];
  sedes.forEach(s=>{for(let i=r.n-1;i>=0;i--){const d=addD(r.f,i);if(d<=last&&!have.has(s+"_"+d))miss.push(s+" · "+dm(d))}});
  const bs={};miss.forEach(x=>{const[s,d]=x.split(" · ");(bs[s]??=[]).push(d)});Object.entries(bs).forEach(([s,ds])=>L.push(["wa","⚠ Sin cierre",`${s}: ${ds.length} día(s) sin cierre — ${ds.slice(0,4).join(", ")}${ds.length>4?` y ${ds.length-4} más`:""}`]));
  const rs=[...cur].sort((x,y)=>x.fecha<y.fecha?1:-1);
@@ -710,15 +740,17 @@ function alertsHtml(cur,r){const L=[],sedes=SF==="Todas"?sedesP():[SF],have=new 
  if(r.n>=7)sedes.forEach(s=>{const d7=[...Array(7)].map((_,i)=>addD(r.e,-i)),cs=cur.filter(x=>x.sede===s&&d7.includes(x.fecha));if(cs.length>=5&&!cs.some(x=>Object.values(x.c.inv||{}).some(v=>num(v?.bajas)>0||num(v?.bajasp)>0)))L.push(["wa","⚠ Sin bajas",`${s}: ninguna baja registrada en los últimos 7 días. ¿Se están anotando?`])});
  rs.filter(x=>x.notas).slice(0,4).forEach(x=>L.push(["","📝 Nota",`${x.sede} ${dm(x.fecha)}: ${x.notas.length>90?x.notas.slice(0,90)+"…":x.notas}`]));
  if(NCOR)L.push(["wa","⚠ Correcciones",`${NCOR} solicitud(es) pendiente(s) de aprobación`]);
- const um2=["gerente","dueno"].includes(rol)?`<div class="flt" style="margin:10px 0 0"><small class="sub">Avisar diferencias contables mayores a</small><input id="umb" inputmode="numeric" value="${esc(AJ.umbral)}" style="min-width:110px;max-width:140px"><button class="s sm" data-a="umbsave">Guardar</button></div>`:"";
+ return L}
+function alertsHtml(L){const um2=["gerente","dueno"].includes(rol)?`<div class="flt" style="margin:10px 0 0"><small class="sub">Avisar diferencias contables mayores a</small><input id="umb" inputmode="numeric" value="${esc(AJ.umbral)}" style="min-width:110px;max-width:140px"><button class="s sm" data-a="umbsave">Guardar</button></div>`:"";
  return`<div class="card"><h2>Atención</h2>${L.length?L.map(([c,t,x])=>`<div class="al ${c}"><b>${t}</b><span>${esc(x)}</span></div>`).join(""):`<p class="sub">✓ Todo en orden en este período.</p>`}${um2}</div>`}
 /* ---------- cierres ---------- */
+const cieTabs=()=>`<div class="seg" style="margin-bottom:10px"><button class="${V==="cie"?"on":""}" data-v="cie">Cierres</button><button class="${V==="sem"?"on":""}" data-v="sem">Semana</button></div>`;
 function cieHtml(){const{cur}=pdata(),k=CS.k,d=CS.d;
  const rs=[...cur].sort((x,y)=>{const a=x[k],b=y[k];if(a===b)return x.fecha<y.fecha?1:-1;if(a===null)return 1;if(b===null)return -1;return(a<b?-1:1)*d}).slice(0,400);
  const th=(c,t,n)=>`<th class="so ${n?"n":""}" data-sort="${c}">${t}${CS.k===c?(CS.d>0?" ▲":" ▼"):""}</th>`;
  const body=rs.map(x=>{const id=x.sede+"_"+x.fecha,o=OROW[id],c=x.c,L=l=>(c[l]||[]).length?`<b>${l==="desc"?"Descuentos":l==="cons"?"Consumos":"Cortesías"}:</b> ${(c[l]).map(z=>esc([z.nombre,z.consumio,z.razon,z.responsable].filter(Boolean).join(" · ")+" "+cop(num(z.valor)))).join("; ")}<br>`:"";
   return`<tr data-row="${id}" style="cursor:pointer"><td>${dm(x.fecha)} ${DN[dow(x.fecha)]}</td><td>${x.sede}</td><td class="n"><b>${cop(x.v)}</b></td><td class="n ${x.dc!==null&&Math.round(x.dc)!==0?"w":""}">${x.dc===null?"–":cop(x.dc)}</td><td class="n">${x.debe===null?"–":cop(x.debe)}${x.src&&x.src!=="contable"?` <small class="sub" title="Calculado con el primer inventario que hubo en cada fecha (el contable si existe; si no, el de caja)">(${x.src==="mixto"?"mixto":"caja"})</small>`:""}</td><td class="n ${x.da!==null&&Math.round(x.da)!==0?"w":""}">${x.da===null?"–":cop(x.da)}</td><td class="n ${x.dinv!==null&&Math.round(x.dinv)!==0?"w":""}">${x.dinv===null?"–":Math.round(x.dinv)===0?"✓ Coinciden":"⚠ Dif. de inventarios "+cop(x.dinv)}</td><td class="n">${cop(x.desc)}</td><td class="n">${cop(x.cons)}</td><td class="n">${cop(x.cort)}</td><td>${x.notas?"📝":""}</td><td><span class="pill ${x.hasAux||x.c.imp?"ok":"pe"}">${x.c.imp?"Importado":x.hasAux?"Completo":"Falta contable"}</span></td></tr>${o?`<tr><td colspan="12" style="background:var(--soft)"><b>Efectivo:</b> ${cop(x.ef)} · <b>Datáfono:</b> ${cop(x.dat)} · <b>Transferencias:</b> ${cop(x.tr)} · <b>Facturas:</b> ${cop(x.fa)} · <b>Z:</b> ${c.caja===""||c.caja===undefined?"–":cop(num(c.caja))}<br>${c.por?.caja?`<b>Registró:</b> ${esc(c.por.caja)}<br>`:""}${x.notas?`<b>Nota:</b> ${esc(x.notas)}<br>`:""}${L("desc")}${L("cons")}${L("cort")}${c.corregido?`<b>Corregido por</b> ${esc(c.corregido.por)}`:""}</td></tr>`:""}`}).join("");
- return`<div class="${PL?"dim":""}">${filtBar()}<div class="card"><h2>Cierres del período</h2><p class="sub" style="margin-bottom:8px">Toque un cierre para ver el detalle. Toque un encabezado para ordenar.</p><div class="sc"><table style="min-width:980px"><tr>${th("fecha","Fecha")}${th("sede","Sede")}${th("v","Venta",1)}${th("dc","Dif. con la Z",1)}${th("debe","Debe haber",1)}${th("da","Dif. contable",1)}${th("dinv","Conteo caja vs contable",1)}${th("desc","Descuentos",1)}${th("cons","Consumos",1)}${th("cort","Cortesías",1)}<th></th><th>Estado</th></tr>${body||`<tr><td colspan="12" class="sub">Sin cierres en este período.</td></tr>`}</table></div></div></div>`}
+ return`<div class="${PL?"dim":""}">${cieTabs()}${filtBar()}<div class="card"><h2>Cierres del período</h2><p class="sub" style="margin-bottom:8px">Toque un cierre para ver el detalle. Toque un encabezado para ordenar.</p><div class="sc"><table style="min-width:980px"><tr>${th("fecha","Fecha")}${th("sede","Sede")}${th("v","Venta",1)}${th("dc","Dif. con la Z",1)}${th("debe","Debe haber",1)}${th("da","Dif. contable",1)}${th("dinv","Conteo caja vs contable",1)}${th("desc","Descuentos",1)}${th("cons","Consumos",1)}${th("cort","Cortesías",1)}<th></th><th>Estado</th></tr>${body||`<tr><td colspan="12" class="sub">Sin cierres en este período.</td></tr>`}</table></div></div></div>`}
 /* ---------- semana ---------- */
 function weekMsg(s,mon,docs){const by={};docs.filter(c=>c.sede===s).forEach(c=>by[c.fecha]=c);let tot=0,ef=0,dat=0,fa=0,tr=0;const L=[];
  for(let i=0;i<7;i++){const d=addD(mon,i),c=by[d];if(c){tot+=venta(c);ef+=num(c.ef);dat+=num(c.dat);fa+=num(c.fa);tr+=num(c.tr)}L.push(`${DN[i]} ${d.slice(8)}: ${c?cop(venta(c)):"–"}`)}
@@ -729,7 +761,7 @@ async function subWeek(){if(unW){unW();unW=null}WK=[];RW={};PW??=mondayOf(today(
 function semHtml(){PW??=mondayOf(today());const days=[...Array(7)].map((_,i)=>addD(PW,i));let rows="",G=0,GP=0;
  sedesP().forEach(s=>{const by={};WK.filter(c=>c.sede===s).forEach(c=>by[c.fecha]=c);let t=0,tp=0;days.forEach(d=>{t+=venta(by[d]);tp+=venta(by[addD(d,-7)])});G+=t;GP+=tp;
   rows+=`<tr><td><b>${s}</b></td>${days.map(d=>`<td class="n">${by[d]?cop(venta(by[d])):"–"}</td>`).join("")}<td class="n"><b>${cop(t)}</b></td><td class="n">${cop(tp)}</td><td class="n">${tp?Math.round((t-tp)/tp*100)+"%":"–"}</td><td>${RW[s]?`<span class="pill ok">Enviado ✓</span>`:`<span class="pill pe">Pendiente</span>`}</td><td><button class="s sm" data-a="wk" data-s="${s}" data-m="${PW}">WhatsApp</button></td></tr>`});
- return`<div class="card"><div class="flt" style="margin:0"><h2>Semana</h2><span class="live">● en vivo</span></div><div class="flt" style="margin-top:10px"><button class="s sm" data-w="-7">◀ Anterior</button><b>${PW} al ${addD(PW,6)}</b><button class="s sm" data-w="7">Siguiente ▶</button></div>
+ return cieTabs()+`<div class="card"><div class="flt" style="margin:0"><h2>Semana</h2><span class="live">● en vivo</span></div><div class="flt" style="margin-top:10px"><button class="s sm" data-w="-7">◀ Anterior</button><b>${PW} al ${addD(PW,6)}</b><button class="s sm" data-w="7">Siguiente ▶</button></div>
  <div class="sc"><table style="min-width:900px"><tr><th>Sede</th>${days.map((d,i)=>`<th class="n">${DN[i]} ${d.slice(8)}</th>`).join("")}<th class="n">Total</th><th class="n">Sem. anterior</th><th class="n">Cambio</th><th>Lunes</th><th></th></tr>${rows}</table></div>
  <div class="tot"><span><small>Total semana</small>${cop(G)}</span><span><small>Semana anterior</small>${cop(GP)}</span></div></div>`}
 /* ---------- correcciones e historial ---------- */
@@ -1160,20 +1192,22 @@ function drawLine(el,cfg){const W=Math.max(260,Math.floor(el.clientWidth)||300),
  const svg=el.querySelector("svg"),xh=svg.querySelector("#xh"),hd=svg.querySelector("#hd");let cur=-1;
  const show=(i,cx,cy)=>{cur=i;const x=X(i);xh.setAttribute("x1",x);xh.setAttribute("x2",x);xh.setAttribute("visibility","visible");
   hd.innerHTML=cfg.series.filter(se=>se.v[i]!==null).map(se=>`<circle cx="${x}" cy="${Y(se.v[i])}" r="4" fill="${se.c}" stroke="var(--card)" stroke-width="2"/>`).join("");
-  const b=svg.getBoundingClientRect();showTip(cx??b.left+x,cy??b.top+m.t+20,dm(cfg.labels[i])+" · "+DN[dow(cfg.labels[i])],[...cfg.series].reverse().map(se=>({c:se.c,n:se.n,v:se.v[i]===null?"Sin cierre":cop(se.v[i])})))};
+  const b=svg.getBoundingClientRect();showTip(cx??b.left+x,cy??b.top+m.t+20,dm(cfg.labels[i])+" · "+DN[dow(cfg.labels[i])],[...cfg.series].reverse().map(se=>({c:se.c,n:se.n,v:se.v[i]===null?"Sin cierre":cfg.u?fmtU(se.v[i]):cop(se.v[i])})))};
  const idx=e=>{const b=svg.getBoundingClientRect();return Math.max(0,Math.min(n-1,n<2?0:Math.round((e.clientX-b.left-m.l)/iw*(n-1))))};
  svg.addEventListener("pointermove",e=>show(idx(e),e.clientX,e.clientY));
  svg.addEventListener("pointerleave",()=>{xh.setAttribute("visibility","hidden");hd.innerHTML="";hideTip()});
  svg.addEventListener("keydown",e=>{if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();show(Math.max(0,Math.min(n-1,(cur<0?(e.key==="ArrowRight"?-1:n):cur)+(e.key==="ArrowRight"?1:-1))))}});
  svg.addEventListener("blur",()=>{xh.setAttribute("visibility","hidden");hd.innerHTML="";hideTip()})}
-function drawCols(el,cfg){const W=Math.max(260,Math.floor(el.clientWidth)||300),H=200,m={l:46,r:10,t:18,b:26},iw=W-m.l-m.r,ih=H-m.t-m.b,n=cfg.labels.length,band=iw/n,bw=Math.min(24,band*.6),{max,ticks}=nice(Math.max(1,...cfg.vals)),Y=v=>m.t+ih-v/max*ih,mi=cfg.vals.indexOf(Math.max(...cfg.vals));
+const fmtU=v=>String(rd(v)).replace(".",",");
+function drawCols(el,cfg){const S=cfg.groups||[{n:"promedio",c:"var(--bar)",vals:cfg.vals}],fv=v=>v?(cfg.u?fmtU(v):cop(v)):"Sin datos",W=Math.max(260,Math.floor(el.clientWidth)||300),H=200,m={l:46,r:10,t:18,b:26},iw=W-m.l-m.r,ih=H-m.t-m.b,n=cfg.labels.length,band=iw/n,gw=Math.min(S.length>1?46:24,band*.7),bw=gw/S.length,all=S.flatMap(x=>x.vals),{max,ticks}=nice(Math.max(1,...all)),Y=v=>m.t+ih-v/max*ih,mi=S.length===1?cfg.vals.indexOf(Math.max(...cfg.vals)):-1;
  let s=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cfg.aria)}">`;
  ticks.forEach(t=>{s+=`<line class="gl" x1="${m.l}" x2="${W-m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text class="ax" x="${m.l-8}" y="${Y(t)+4}" text-anchor="end">${t===0?"0":CMP.format(t)}</text>`});
- cfg.vals.forEach((v,i)=>{const x=m.l+band*i+(band-bw)/2,h=v/max*ih,y=m.t+ih-h;
-  if(h>0)s+=h<5?`<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="var(--bar)"/>`:`<path d="M${x} ${y+h}V${y+4}Q${x} ${y} ${x+4} ${y}H${x+bw-4}Q${x+bw} ${y} ${x+bw} ${y+4}V${y+h}Z" fill="var(--bar)"/>`;
-  s+=`<text class="ax" x="${x+bw/2}" y="${H-8}" text-anchor="middle">${cfg.labels[i]}</text>`;
-  if(i===mi&&v>0)s+=`<text class="vl" x="${x+bw/2}" y="${y-5}" text-anchor="middle">${CMP.format(v)}</text>`;
-  s+=`<rect x="${m.l+band*i}" y="${m.t}" width="${band}" height="${ih}" fill="transparent" tabindex="0" data-tt="${ttj(cfg.labels[i],[{c:"var(--bar)",n:"promedio",v:v?cop(v):"Sin datos"}])}"/>`});
+ for(let i=0;i<n;i++){const x0=m.l+band*i+(band-gw)/2;
+  S.forEach((se,j)=>{const v=se.vals[i],x=x0+j*bw,h=v/max*ih,y=m.t+ih-h,w=Math.max(2,bw-(S.length>1?1:0));
+   if(h>0)s+=h<5?`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${se.c}"/>`:`<path d="M${x} ${y+h}V${y+4}Q${x} ${y} ${x+4} ${y}H${x+w-4}Q${x+w} ${y} ${x+w} ${y+4}V${y+h}Z" fill="${se.c}"/>`;
+   if(i===mi&&v>0)s+=`<text class="vl" x="${x+w/2}" y="${y-5}" text-anchor="middle">${CMP.format(v)}</text>`});
+  s+=`<text class="ax" x="${m.l+band*i+band/2}" y="${H-8}" text-anchor="middle">${cfg.labels[i]}</text>`;
+  s+=`<rect x="${m.l+band*i}" y="${m.t}" width="${band}" height="${ih}" fill="transparent" tabindex="0" data-tt="${ttj(cfg.labels[i],S.map(se=>({c:se.c,n:se.n,v:fv(se.vals[i])})))}"/>`}
  s+=`<line class="cr" x1="${m.l}" x2="${W-m.r}" y1="${Y(0)}" y2="${Y(0)}"/></svg>`;el.innerHTML=s}
 document.addEventListener("pointermove",e=>{const t=e.target.closest?.("[data-tt]");if(t){try{const j=JSON.parse(t.dataset.tt);showTip(e.clientX,e.clientY,j.t,j.r)}catch(x){}}else if(!e.target.closest?.(".ch svg"))hideTip()});
 document.addEventListener("focusin",e=>{const t=e.target.closest?.("[data-tt]");if(t){try{const j=JSON.parse(t.dataset.tt),b=t.getBoundingClientRect();showTip(b.left+b.width/2,b.top,j.t,j.r)}catch(x){}}});
@@ -1185,7 +1219,7 @@ async function setView(v){V=v;RM=false;CONF=false;hideTip();
  if(v==="reg"){await load();return}
  if(v==="emp"){await empLoad();return}
  if(v==="prd"){await ipLoad();return}
- if(v==="res"||v==="cie"){await subPanel();return}
+ if(v==="res"||v==="cie"){if(v==="res"){SV="sede";RTAB="ven";WV="total"}await subPanel();return}
  if(v==="sem"){PW??=mondayOf(today());renderPanel();await subWeek();renderPanel();return}
  if(v==="fac"){renderPanel();await loadFac();if(V==="fac")renderPanel();return}
  if(v==="mes"){CONFM=false;CONFR=false;ML=true;renderPanel();await loadMes();ML=false;if(V==="mes")renderPanel();return}
@@ -1227,7 +1261,7 @@ document.addEventListener("change",async e=>{const t=e.target;
 document.addEventListener("toggle",e=>{const t=e.target;if(t.dataset&&t.dataset.id)OPENS[t.dataset.id]=t.open},true);
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.id==="lp"||e.target.id==="lu"))document.querySelector('[data-a="login"]')?.click()});
 document.addEventListener("click",async e=>{
- const t=e.target.closest("[data-a],[data-v],[data-mode],[data-add],[data-del],[data-rk],[data-sv],[data-sort],[data-row],[data-hf],[data-w],[data-fm],[data-mm]")||e.target,d=t.dataset;
+ const t=e.target.closest("[data-a],[data-v],[data-mode],[data-add],[data-del],[data-rk],[data-sv],[data-rt],[data-wv],[data-sort],[data-row],[data-hf],[data-w],[data-fm],[data-mm]")||e.target,d=t.dataset;
  if(RM&&!e.target.closest(".rng")){RM=false;if(["res","cie"].includes(V))renderPanel()}
  if(d.a==="wax"){if(t.classList.contains("modal")&&e.target!==t)return;$("modal").innerHTML="";WAM=null;return}
  if(d.mode){MODE=d.mode==="x"?null:d.mode;CONF=false;render();window.scrollTo(0,0);return}
@@ -1253,6 +1287,8 @@ document.addEventListener("click",async e=>{
  if(d.a==="empx"){await empXl();return}
  if(d.a==="empm"){const[y,m]=today().split("-").map(Number);if(+d.w===0){EMP.a=today().slice(0,8)+"01";EMP.b=today()}else{const pm=new Date(y,m-2,1).toLocaleDateString("en-CA").slice(0,7);EMP.a=pm+"-01";EMP.b=mEnd(pm)}EMP.open=null;await empLoad();return}
  if(d.sv){SV=d.sv;renderPanel()}
+ if(d.rt){RTAB=d.rt;renderPanel();window.scrollTo(0,0)}
+ if(d.wv){WV=d.wv;renderPanel()}
  if(d.sort){CS=CS.k===d.sort?{k:CS.k,d:-CS.d}:{k:d.sort,d:-1};renderPanel()}
  if(d.row){OROW[d.row]=!OROW[d.row];renderPanel()}
  if(d.hf!==undefined&&t.dataset.hf!==undefined){HF.rol=d.hf;renderPanel()}
