@@ -196,7 +196,7 @@ const EN=k=>num(iv(k,"entradas"))+mv(SEDE,F,k).e,SA=k=>num(iv(k,"salidas"))+mv(S
 const dayMovs=()=>Object.values(MM).filter(m=>m.sede===SEDE&&m.fecha===F).sort((a,b)=>(a.t||0)-(b.t||0));
 const canMov=()=>["cajero","auxiliar","administrador","gerente","dueno"].includes(rol);
 const canDelMov=m=>["administrador","gerente","dueno"].includes(rol)||(m.uid&&auth?.currentUser?.uid===m.uid&&Date.now()-(m.t||0)<9e5);
-async function loadMovs(){try{const q=await db.collection("movimientos").where("fecha",">=",prevDate()).where("fecha","<=",F).get();setMov(q.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.sede===SEDE),prevDate(),F,SEDE)}catch(e){}}
+async function loadMovs(){try{const ds=[...new Set([prevDate(),F])],qs=await Promise.all(ds.map(d=>db.collection("movimientos").where("sede","==",SEDE).where("fecha","==",d).get()));setMov(qs.flatMap(q=>q.docs.map(d=>({id:d.id,...d.data()}))),prevDate(),F,SEDE)}catch(e){toast("No se pudieron cargar las entradas y salidas: "+(e?.code||e?.message||e))}}
 /* ---------- cálculos ---------- */
 function cons(k){const p=prev.inv?.[k]?.quedan,q=iv(k,"quedan");if(p===undefined||p===""||q==="")return "–";return num(p)+EN(k)-SA(k)-num(iv(k,"bajas"))-num(q)}
 const sgn=v=>(v<0?"−":"+")+cop(Math.abs(v)),espTot=c=>Object.values(c?.esp||{}).reduce((a,x)=>a+num(x.c)*num(x.d),0),espCnt=c=>Object.values(c?.esp||{}).reduce((a,x)=>a+num(x.c),0);
