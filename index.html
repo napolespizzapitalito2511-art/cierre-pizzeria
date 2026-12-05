@@ -194,7 +194,7 @@ let MM={},MVX={};
 function setMov(arr,f,e,sd){Object.keys(MM).forEach(id=>{const m=MM[id];if(m.fecha>=f&&m.fecha<=e&&(!sd||m.sede===sd))delete MM[id]});arr.forEach(m=>{MM[m.id]=m});
  MVX={};Object.values(MM).forEach(m=>{const o=(MVX[m.sede+"_"+m.fecha]??={}),r=(o[m.k]??={e:0,s:0});if(m.tipo==="entrada")r.e+=num(m.cant);else r.s+=num(m.cant)})}
 const mv=(sd,fc,k)=>MVX[sd+"_"+fc]?.[k]||{e:0,s:0};
-const EN=k=>num(iv(k,"entradas"))+mv(SEDE,F,k).e,SA=k=>num(iv(k,"salidas"))+mv(SEDE,F,k).s;
+const EN=k=>num(prev.inv?.[k]?.entradas)+mv(SEDE,prevDate(),k).e,SA=k=>num(prev.inv?.[k]?.salidas)+mv(SEDE,prevDate(),k).s;
 const dayMovs=()=>Object.values(MM).filter(m=>m.sede===SEDE&&m.fecha===F).sort((a,b)=>(a.t||0)-(b.t||0));
 const canMov=()=>["cajero","auxiliar","administrador","gerente","dueno"].includes(rol);
 const canDelMov=m=>["administrador","gerente","dueno"].includes(rol)||(m.uid&&auth?.currentUser?.uid===m.uid&&Date.now()-(m.t||0)<9e5);
@@ -276,7 +276,7 @@ function derived(){
   const e=num(p)+EN(k)+i-SA(k)-num(iv(k,"bajas"))-o;
   set("me-"+k,p===undefined?"–":e,p!==undefined&&iv(k,"quedan")!==""&&e!==num(iv(k,"quedan")))});
  PROD.forEach(x=>set("c-"+x.k,cons(x.k)));
- ALL.forEach(x=>{const k=x.k;set("en-"+k,EN(k));set("sa-"+k,SA(k));set("aen-"+k,num(A.inv[k]?.entradas)+mv(SEDE,F,k).e);set("asa-"+k,num(A.inv[k]?.salidas)+mv(SEDE,F,k).s);
+ ALL.forEach(x=>{const k=x.k;set("en-"+k,EN(k));set("sa-"+k,SA(k));set("aen-"+k,EN(k));set("asa-"+k,SA(k));
   [["C",C],["A",A]].forEach(([sc,o])=>{const e=$("rz"+sc+"-"+k);if(e){const d=o.inv?.[k]||{};e.hidden=!(num(d.bajas)>0||num(d.bajasp)>0)}})});
  if(M){ALL.forEach(x=>{const k=x.k,q=iv(k,"quedan"),a=A.inv[k]?.quedan??"",u=M.r[k];
   set("fx-"+k,a===""||q===""?"–":num(a)-num(q),a!==""&&q!==""&&num(a)!==num(q));
@@ -580,7 +580,7 @@ function render(){
  if(showInv){h+=lockBar("inv");
   h+=`<div class="card"><label class="f"><small>Buscar producto</small><input id="q" type="search" placeholder="Escriba para filtrar…" value="${esc(QS)}"></label></div>`;
   h+=sec("movs",N()+". Entradas y salidas del día",movHtml(),true);
-  h+=sec("masas",N()+". Inventario de masas",`<p class="sub" style="margin:0 0 10px">Las masas cortadas se anotan abajo y se suman solas a la masa más pequeña. Las entradas y salidas vienen de los movimientos del día.</p>${MASAS.map(m=>{const k=m.k,d=C.inv[k]||{};return`<div class="it" data-n="${esc(m.n.toLowerCase())}"><h3>${m.n} <span class="sub">· antes: ${prev.inv?.[k]?.quedan??"–"}</span></h3><div class="g">${ro("en-"+k,"Entradas")}${ro("sa-"+k,"Salidas")}${bajaF("C",k,d,dI)}${fld(`C.inv.${k}.quedan`,"Quedan",iv(k,"quedan"),dI)}${porF("C",k,d,dI)}</div><div class="calc">${ro("mi-"+k,"+ Cortadas")}${ro("mo-"+k,"− Cortaron")}${cj?"":ro("me-"+k,"Esperado")}</div></div>`}).join("")}`,true);
+  h+=sec("masas",N()+". Inventario de masas",`<p class="sub" style="margin:0 0 10px">Las masas cortadas se anotan abajo y se suman solas a la masa más pequeña. Las entradas y salidas son las del día anterior (las que llegaron después del conteo de "antes") y vienen de los movimientos.</p>${MASAS.map(m=>{const k=m.k,d=C.inv[k]||{};return`<div class="it" data-n="${esc(m.n.toLowerCase())}"><h3>${m.n} <span class="sub">· antes: ${prev.inv?.[k]?.quedan??"–"}</span></h3><div class="g">${ro("en-"+k,"Entradas")}${ro("sa-"+k,"Salidas")}${bajaF("C",k,d,dI)}${fld(`C.inv.${k}.quedan`,"Quedan",iv(k,"quedan"),dI)}${porF("C",k,d,dI)}</div><div class="calc">${ro("mi-"+k,"+ Cortadas")}${ro("mo-"+k,"− Cortaron")}${cj?"":ro("me-"+k,"Esperado")}</div></div>`}).join("")}`,true);
   h+=sec("cortes",N()+". Masas cortadas",C.cuts.map((c,i)=>`<div class="it"><div class="g">${fld(`C.cuts.${i}.cant`,"Cantidad",c.cant,dI)}${fsel(`C.cuts.${i}.de`,"Se cortó de",c.de,dI)}${fsel(`C.cuts.${i}.a`,"A tamaño",c.a,dI)}</div>${dI?"":`<button class="s sm" style="margin-top:8px" data-del="cuts.${i}">Quitar</button>`}</div>`).join("")+(C.cuts.length?"":`<p class="sub">Sin cortes.</p>`)+(dI?"":`<button class="s" data-add="cuts">+ Agregar corte</button>`),false);
   h+=sec("prods",N()+". Inventario de productos",PROD.map(x=>{const k=x.k,d=C.inv[k]||{};return`<div class="it" data-n="${esc(x.n.toLowerCase())}"><h3>${esc(x.n)} <span class="sub">· antes: ${prev.inv?.[k]?.quedan??"–"}</span></h3><div class="g">${ro("en-"+k,"Entradas")}${ro("sa-"+k,"Salidas")}${bajaF("C",k,d,dI)}${fld(`C.inv.${k}.quedan`,"Quedan",iv(k,"quedan"),dI)}${cj?"":ro("c-"+k,"Consumo")}</div></div>`}).join(""),true)}
  if(seeA()&&rol!=="cajero"){h+=lockBar("aux");
