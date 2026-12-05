@@ -128,6 +128,7 @@ const slug=s=>s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[
 const PROD=SIMPLE.map(n=>({k:slug(n),n})),ALL=[...MASAS,...PROD];
 const BEB=/^(Postob|Gatorade|Hit |Coca|Combo Coca|Club|Coronita|Águila)/i;
 const catOf=k=>{const x=ALL.find(z=>z.k===k);if(!x)return"Otros";return MASAS.includes(x)?"Masas":BEB.test(x.n)?"Bebidas":"Cocina"};
+const tlm=m=>m.tipo==="entrada"?"Entrada":m.tipo==="baja"?(m.porc?"Baja (porciones)":"Baja"):"Salida";
 const hasBaja=k=>catOf(k)!=="Bebidas";
 const LISTS={desc:["nombre","valor"],cons:["nombre","consumio","valor"],cort:["consumio","valor","razon","responsable"]};
 const LBL={nombre:"Nombre (empleado o socio)",valor:"Valor",consumio:"Qué consumió",razon:"Razón de la cortesía",responsable:"Responsable"};
@@ -192,19 +193,19 @@ async function logH(tipo,resumen,cambios,extra){try{await db.collection("histori
 /* ---------- movimientos del día (entradas y salidas) ---------- */
 let MM={},MVX={};
 function setMov(arr,f,e,sd){Object.keys(MM).forEach(id=>{const m=MM[id];if(m.fecha>=f&&m.fecha<=e&&(!sd||m.sede===sd))delete MM[id]});arr.forEach(m=>{MM[m.id]=m});
- MVX={};Object.values(MM).forEach(m=>{const o=(MVX[m.sede+"_"+m.fecha]??={}),r=(o[m.k]??={e:0,s:0});if(m.tipo==="entrada")r.e+=num(m.cant);else r.s+=num(m.cant)})}
-const mv=(sd,fc,k)=>MVX[sd+"_"+fc]?.[k]||{e:0,s:0};
-const EN=k=>num(prev.inv?.[k]?.entradas)+mv(SEDE,prevDate(),k).e,SA=k=>num(prev.inv?.[k]?.salidas)+mv(SEDE,prevDate(),k).s;
+ MVX={};Object.values(MM).forEach(m=>{const o=(MVX[m.sede+"_"+m.fecha]??={}),r=(o[m.k]??={e:0,s:0,b:0,bp:0});if(m.tipo==="entrada")r.e+=num(m.cant);else if(m.tipo==="baja"){if(m.porc)r.bp+=num(m.cant);else r.b+=num(m.cant)}else r.s+=num(m.cant)})}
+const mv=(sd,fc,k)=>{const r=MVX[sd+"_"+fc]?.[k]||{};return{e:r.e||0,s:r.s||0,b:r.b||0,bp:r.bp||0}};
+const EN=k=>num(prev.inv?.[k]?.entradas)+mv(SEDE,prevDate(),k).e,SA=k=>num(prev.inv?.[k]?.salidas)+mv(SEDE,prevDate(),k).s,BJ=k=>num(iv(k,"bajas"))+mv(SEDE,prevDate(),k).b;
 const dayMovs=()=>Object.values(MM).filter(m=>m.sede===SEDE&&m.fecha===F).sort((a,b)=>(a.t||0)-(b.t||0));
 const canMov=()=>["cajero","auxiliar","administrador","gerente","dueno"].includes(rol);
 const canDelMov=m=>["administrador","gerente","dueno"].includes(rol)||(m.uid&&auth?.currentUser?.uid===m.uid&&Date.now()-(m.t||0)<9e5);
 async function loadMovs(){try{const ds=[...new Set([prevDate(),F])],qs=await Promise.all(ds.map(d=>db.collection("movimientos").where("sede","==",SEDE).where("fecha","==",d).get()));setMov(qs.flatMap(q=>q.docs.map(d=>({id:d.id,...d.data()}))),prevDate(),F,SEDE)}catch(e){toast("No se pudieron cargar las entradas y salidas: "+(e?.code||e?.message||e))}}
 /* ---------- cálculos ---------- */
-function cons(k){const p=prev.inv?.[k]?.quedan,q=iv(k,"quedan");if(p===undefined||p===""||q==="")return "–";return num(p)+EN(k)-SA(k)-num(iv(k,"bajas"))-num(q)}
+function cons(k){const p=prev.inv?.[k]?.quedan,q=iv(k,"quedan");if(p===undefined||p===""||q==="")return "–";return num(p)+EN(k)-SA(k)-BJ(k)-num(q)}
 const sgn=v=>(v<0?"−":"+")+cop(Math.abs(v)),espTot=c=>Object.values(c?.esp||{}).reduce((a,x)=>a+num(x.c)*num(x.d),0),espCnt=c=>Object.values(c?.esp||{}).reduce((a,x)=>a+num(x.c),0);
 function calc(Cd,Ad,PAd){let b=0,any=false,pv=0;const r={},cs=(f,k)=>(Cd.cuts||[]).filter(c=>c[f]===k).reduce((a,c)=>a+num(c.cant),0),sm=l=>(Cd[l]||[]).reduce((a,x)=>a+num(x.valor),0);
  ALL.forEach(x=>{const k=x.k,a=Ad.inv?.[k]||{},p=PAd.inv?.[k]?.quedan;let u=null;
-  if(p!==undefined&&a.quedan!==undefined&&a.quedan!==""){const m=mv(Cd.sede||SEDE,Cd.fecha||F,k),base=num(p)+num(a.entradas)+m.e-num(a.salidas)-m.s-num(a.bajas)-num(a.quedan);u=MASAS.includes(x)?base+cs("a",k)-cs("de",k):base;if(k==="familiar"){const pu=(num(PAd.inv?.[k]?.porciones)-num(a.porciones)-num(a.bajasp))/8;u+=pu;pv+=pu*P(k)}any=true}
+  if(p!==undefined&&a.quedan!==undefined&&a.quedan!==""){const m=mv(Cd.sede||SEDE,Cd.fecha||F,k),base=num(p)+num(a.entradas)+m.e-num(a.salidas)-m.s-num(a.bajas)-m.b-num(a.quedan);u=MASAS.includes(x)?base+cs("a",k)-cs("de",k):base;if(k==="familiar"){const pu=(num(PAd.inv?.[k]?.porciones)-num(a.porciones)-num(a.bajasp)-m.bp)/8;u+=pu;pv+=pu*P(k)}any=true}
   r[k]=u;if(u!==null)b+=Math.max(u,0)*P(k)});const d=sm("desc")+sm("cons")+sm("cort"),e=espTot(Cd);return{r,b,d,e,pv,n:b+e-d,any}}
 /* dinero esperado: usa el inventario contable si existe; si no, el de la auxiliar de caja. Con los dos, también compara. */
 const hasQ=d=>!!d&&!d.imp&&Object.values(d.inv||{}).some(v=>v&&v.quedan!==undefined&&v.quedan!==null&&v.quedan!=="");
@@ -225,15 +226,16 @@ const MN='inputmode="numeric" data-money="1" autocomplete="off"';
 const fld=(p,l,v,dis,x)=>`<label class="f"><small>${l}</small><input data-p="${p}" value="${esc(x&&x.includes("data-money")?fmtM(moneyIn(v)):v)}" ${dis?"disabled":""} ${x===undefined?'inputmode="decimal"':x}></label>`;
 const fsel=(p,l,v,dis)=>`<label class="f"><small>${l}</small><select data-p="${p}" ${dis?"disabled":""}><option value="">Elegir</option>${MASAS.map(m=>`<option value="${m.k}" ${v===m.k?"selected":""}>${m.s}</option>`).join("")}</select></label>`;
 const ro=(id,l)=>`<div class="f"><small>${l}</small><b id="${id}">–</b></div>`;
-function bajaF(sc,k,d,dis){const o=d||{};if(!hasBaja(k))return"";
+function bajaF(sc,k,d,dis){const o=d||{};return"";if(!hasBaja(k))return"";
  return fld(`${sc}.inv.${k}.bajas`,"Bajas",o.bajas,dis)+(k==="familiar"?fld(`${sc}.inv.${k}.bajasp`,"Porciones de baja",o.bajasp,dis):"")
  +`<label class="f full" id="rz${sc}-${k}" ${num(o.bajas)>0||num(o.bajasp)>0?"":"hidden"}><small>Razón de la baja (obligatoria)</small><input data-p="${sc}.inv.${k}.razon" value="${esc(o.razon||"")}" type="text" placeholder="Ej.: se cayó, vencido, mal estado…" ${dis?"disabled":""}></label>`}
 const porF=(sc,k,d,dis)=>k==="familiar"?fld(`${sc}.inv.${k}.porciones`,"Porciones sueltas que quedan (cada una = precio ÷ 8)",(d||{}).porciones,dis):"";
 function movHtml(){const can=canMov(),L=dayMovs(),dest=SEDES.filter(s=>s!==SEDE);
- const form=can?`<div class="it"><div class="g"><label class="f"><small>Producto</small><select id="mvk">${ALL.map(x=>`<option value="${x.k}">${esc(x.n)}</option>`).join("")}</select></label><label class="f"><small>Tipo</small><select id="mvt"><option value="entrada">Entrada</option><option value="salida">Salida</option></select></label><label class="f"><small>Cantidad</small><input id="mvc" inputmode="decimal"></label><label class="f" id="mvhw" hidden><small>Salida hacia</small><select id="mvh"><option value="">Elegir</option>${dest.map(x=>`<option>${x}</option>`).join("")}</select></label><label class="f full"><small>Nota (opcional)</small><input id="mvn" type="text" placeholder="Ej.: llegó pedido del proveedor"></label></div><button style="margin-top:8px" data-a="mvadd">Registrar movimiento</button></div>`:`<p class="sub">Solo lectura.</p>`;
- const rows=L.map(m=>`<div class="it" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px"><div style="min-width:0;flex:1 1 200px"><b>${esc(nameOf(m.k))}</b> <span class="pill ${m.tipo==="entrada"?"ok":"pe"}">${m.tipo==="entrada"?"Entrada":"Salida"}</span> <b>${esc(m.cant)}</b>${m.tipo==="salida"&&m.hacia?` → ${esc(m.hacia)}`+(m.pend?` <span class="pill pe">Sin confirmar</span>`:m.confirmado?` <span class="pill ok">Recibido${num(m.confirmado.cant)!==num(m.cant)?": "+esc(m.confirmado.cant):""}</span>`:""):m.desde?` · desde ${esc(m.desde)} <span class="pill">Traslado</span>`:""}<div class="sub" style="margin:2px 0 0">${esc(m.hora||"")} · ${esc(m.por||"")}${m.nota?` · ${esc(m.nota)}`:""}</div></div>${canDelMov(m)?`<button class="s sm" data-a="mvdel" data-id="${esc(m.id)}">Quitar</button>`:can&&!MC?`<button class="s sm" data-a="mvreq" data-id="${esc(m.id)}">Pedir quitar</button>`:""}</div>`).join("");
+ const form=can?`<div class="it"><div class="g"><label class="f"><small>Producto</small><select id="mvk">${ALL.map(x=>`<option value="${x.k}">${esc(x.n)}</option>`).join("")}</select></label><label class="f"><small>Tipo</small><select id="mvt"><option value="entrada">Entrada</option><option value="salida">Salida (a otra sede)</option><option value="baja">Baja</option><option value="bajap">Baja de porciones (familiar)</option></select></label><label class="f"><small>Cantidad</small><input id="mvc" inputmode="decimal"></label><label class="f" id="mvhw" hidden><small>Salida hacia</small><select id="mvh"><option value="">Elegir</option>${dest.map(x=>`<option>${x}</option>`).join("")}</select></label><label class="f full"><small id="mvnl">Nota (opcional) · en las bajas la razón es obligatoria</small><input id="mvn" type="text" placeholder="Ej.: llegó pedido del proveedor · o razón: se cayó, vencido, mal estado…"></label></div><button style="margin-top:8px" data-a="mvadd">Registrar movimiento</button></div>`:`<p class="sub">Solo lectura.</p>`;
+ const tl=tlm;
+ const rows=L.map(m=>`<div class="it" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px"><div style="min-width:0;flex:1 1 200px"><b>${esc(nameOf(m.k))}</b> <span class="pill ${m.tipo==="entrada"?"ok":"pe"}">${tl(m)}</span> <b>${esc(m.cant)}</b>${m.tipo==="salida"&&m.hacia?` → ${esc(m.hacia)}`+(m.pend?` <span class="pill pe">Sin confirmar</span>`:m.confirmado?` <span class="pill ok">Recibido${num(m.confirmado.cant)!==num(m.cant)?": "+esc(m.confirmado.cant):""}</span>`:""):m.desde?` · desde ${esc(m.desde)} <span class="pill">Traslado</span>`:""}<div class="sub" style="margin:2px 0 0">${esc(m.hora||"")} · ${esc(m.por||"")}${m.nota?` · ${esc(m.nota)}`:""}</div></div>${canDelMov(m)?`<button class="s sm" data-a="mvdel" data-id="${esc(m.id)}">Quitar</button>`:can&&!MC?`<button class="s sm" data-a="mvreq" data-id="${esc(m.id)}">Pedir quitar</button>`:""}</div>`).join("");
  const inc=INC.length?`<div class="it" style="border-color:var(--ac)"><h3>📦 Traslados por confirmar</h3><p class="sub" style="margin:0 0 8px">Revise lo que llegó. Si llegó otra cantidad, corríjala antes de confirmar.</p>${INC.map(m=>`<div class="g" style="align-items:end;margin-bottom:8px"><div class="f"><small>${esc(m.sede)} · ${dm(m.fecha)} ${esc(m.hora||"")}</small><b>${esc(nameOf(m.k))}</b></div><label class="f"><small>Cantidad que llegó (enviaron ${esc(m.cant)})</small><input id="trq-${esc(m.id)}" inputmode="decimal" value="${esc(m.cant)}" ${can&&!MC?"":"disabled"}></label>${can&&!MC?`<button data-a="trok" data-id="${esc(m.id)}">Confirmar llegada</button>`:""}</div>`).join("")}</div>`:"";
- return`<p class="sub" style="margin:0 0 10px">Registre cada entrada o salida en el momento en que ocurre. Se guarda al instante y se suma sola al inventario del día. Las salidas hacia otra sede quedan pendientes hasta que esa sede confirme la llegada.</p>${inc}${MC?"":form}${rows||`<p class="sub">Sin movimientos en esta fecha.</p>`}`}
+ return`<p class="sub" style="margin:0 0 10px">Registre cada entrada, salida o baja en el momento en que ocurre. Se guarda al instante y se suma sola al inventario del día. Las salidas hacia otra sede quedan pendientes hasta que esa sede confirme la llegada.</p>${inc}${MC?"":form}${rows||`<p class="sub">Sin movimientos en esta fecha.</p>`}`}
 const sec=(id,t,body,def)=>`<details class="card" data-id="${id}" ${OPENS[id]?"open":""}><summary>${t}</summary><div class="bd">${body}</div></details>`;
 const set=(id,v,bad)=>{const e=$(id);if(e){e.textContent=v;e.classList.toggle("w",!!bad)}};
 const msg=t=>{$("app").innerHTML=`<div class="card login">${t}</div>`};
@@ -273,7 +275,7 @@ function derived(){
  if($("tot"))$("tot").innerHTML=h;
  MASAS.forEach(m=>{const k=m.k,i=cutSum("a",k),o=cutSum("de",k),p=prev.inv?.[k]?.quedan;
   set("mi-"+k,i);set("mo-"+k,o);
-  const e=num(p)+EN(k)+i-SA(k)-num(iv(k,"bajas"))-o;
+  const e=num(p)+EN(k)+i-SA(k)-BJ(k)-o;
   set("me-"+k,p===undefined?"–":e,p!==undefined&&iv(k,"quedan")!==""&&e!==num(iv(k,"quedan")))});
  PROD.forEach(x=>set("c-"+x.k,cons(x.k)));
  ALL.forEach(x=>{const k=x.k;set("en-"+k,EN(k));set("sa-"+k,SA(k));set("aen-"+k,EN(k));set("asa-"+k,SA(k));
@@ -310,7 +312,7 @@ async function prdLoad(){const ss=sedesP();PRD.s??=me.sede==="Todas"?(SEDE||ss[0
  const cols=[];for(let f=a0;f<=b0;f=addD(f,1)){const c=cm[f];if(!c){cols.push({f,none:true});continue}
   const Cd={...blankC(),...c,esp:c.esp||{},sede:s0,fecha:f},I=invM(Cd,am[f],am[addD(f,1)],cm[addD(f,1)]),M=I.M;
   if(!M){cols.push({f,none:true,v:venta(c),c});continue}
-  const so=I.S0||Cd,baj={};ALL.forEach(x=>{const o=so.inv?.[x.k]||{};const b=num(o.bajas)+(x.k==="familiar"?num(o.bajasp)/8:0);if(b)baj[x.k]=b});
+  const so=I.S0||Cd,baj={};ALL.forEach(x=>{const o=so.inv?.[x.k]||{};const mm=mv(Cd.sede||SEDE,Cd.fecha||F,x.k),b=num(o.bajas)+mm.b+(x.k==="familiar"?(num(o.bajasp)+mm.bp)/8:0);if(b)baj[x.k]=b});
   cols.push({f,M,src:I.src,baj,v:venta(Cd),c:Cd})}
  PRD.D={cols,P:{...PR}};PRD.L=false;renderPanel()}
 const prdName=x=>MASAS.includes(x)?"Pizza "+x.s.toLowerCase():x.n;
@@ -411,7 +413,7 @@ function ipDay(s,f,cm,am){
  if(!M)return{...o,pend:true};
  const S0=I.S0,S1=I.S1,rows={};
  ALL.forEach(x=>{const k=x.k,u=M.r[k];if(u==null)return;const p=S0.inv?.[k]||{},q=S1.inv?.[k]||{},m=mv(s,f,k);
-  rows[k]={k,ini:num(p.quedan),ent:num(p.entradas)+m.e,sal:num(p.salidas)+m.s,fin:num(q.quedan),dif:u,baj:num(p.bajas)+(k==="familiar"?num(p.bajasp)/8:0),cmp:ipCmp(k,c0,a0,c1,a1)}});
+  rows[k]={k,ini:num(p.quedan),ent:num(p.entradas)+m.e,sal:num(p.salidas)+m.s,fin:num(q.quedan),dif:u,baj:num(p.bajas)+m.b+(k==="familiar"?(num(p.bajasp)+m.bp)/8:0),cmp:ipCmp(k,c0,a0,c1,a1)}});
  return{...o,rows,falta:M.n-t,units:Object.values(rows).reduce((a,x)=>a+Math.max(x.dif,0),0)}}
 async function ipLoad(){
  const ss=sedesP();IP.ss=(IP.ss||[]).filter(x=>ss.includes(x));if(!IP.ss.length)IP.ss=[me.sede==="Todas"?(SEDE||ss[0]):me.sede];
@@ -606,7 +608,7 @@ const pickAll=o=>{const r={};[...SC.caja,...SC.inv].forEach(k=>{r[k]=o[k]});retu
 async function save(){
  const sc=scopesView().filter(ed),m={sede:SEDE,fecha:F,actualizado:Date.now()};CONF=false;
  const wantC=sc.some(s=>s==="caja"||s==="inv"),wantA=sc.includes("aux");
- const bad=(o,tag)=>{for(const x of ALL){const d=o.inv?.[x.k]||{};if((num(d.bajas)>0||num(d.bajasp)>0)&&!String(d.razon||"").trim()){OPENS[tag]=true;return x}}return null};
+ const bad=(o,tag)=>{return null;for(const x of ALL){const d=o.inv?.[x.k]||{};if((num(d.bajas)>0||num(d.bajasp)>0)&&!String(d.razon||"").trim()){OPENS[tag]=true;return x}}return null};
  const b1=sc.includes("inv")?bad(C,"prods"):null,b2=wantA?bad(A,"aux"):null;
  if(b1||b2){CONF=false;render();return toast("Escriba la razón de la baja de "+(b1||b2).n+".")}
  if(MC){render();return toast("El mes está cerrado: no se puede guardar.")}
@@ -834,7 +836,7 @@ function alertsList(cur,r){const L=[],sedes=SF==="Todas"?sedesP():[SF],have=new 
  const um=num(AJ.umbral);rs.filter(x=>x.da!==null&&Math.abs(x.da)>um).slice(0,5).forEach(x=>L.push(["cr",x.src!=="contable"?"⛔ Diferencia con el inventario de caja":"⛔ Diferencia contable",`${x.sede} ${dm(x.fecha)}: ${cop(x.da)} frente al dinero que debe haber (umbral ${cop(um)})`]));
  rs.filter(x=>x.dinv!==null&&Math.abs(x.dinv)>um).slice(0,5).forEach(x=>L.push(["wa","⚠ Los dos inventarios no coinciden",`${x.sede} ${dm(x.fecha)}: caja y contable difieren en ${cop(Math.abs(x.dinv))}`]));
  Object.values(MM).filter(m=>m.tipo==="salida"&&m.pend&&(sedes.includes(m.sede)||sedes.includes(m.hacia))&&dayDiff(m.fecha,today())>1).slice(0,5).forEach(m=>L.push(["wa","⚠ Traslado sin confirmar",`${m.cant} ${nameOf(m.k)} de ${m.sede} hacia ${m.hacia} (${dm(m.fecha)}) sigue sin confirmar`]));
- if(r.n>=7)sedes.forEach(s=>{const d7=[...Array(7)].map((_,i)=>addD(r.e,-i)),cs=cur.filter(x=>x.sede===s&&d7.includes(x.fecha));if(cs.length>=5&&!cs.some(x=>Object.values(x.c.inv||{}).some(v=>num(v?.bajas)>0||num(v?.bajasp)>0)))L.push(["wa","⚠ Sin bajas",`${s}: ninguna baja registrada en los últimos 7 días. ¿Se están anotando?`])});
+ if(r.n>=7)sedes.forEach(s=>{const d7=[...Array(7)].map((_,i)=>addD(r.e,-i)),cs=cur.filter(x=>x.sede===s&&d7.includes(x.fecha));if(cs.length>=5&&!cs.some(x=>Object.values(x.c.inv||{}).some(v=>num(v?.bajas)>0||num(v?.bajasp)>0))&&!Object.values(MM).some(m=>m.tipo==="baja"&&m.sede===s&&d7.includes(m.fecha)))L.push(["wa","⚠ Sin bajas",`${s}: ninguna baja registrada en los últimos 7 días. ¿Se están anotando?`])});
  rs.filter(x=>x.notas).slice(0,4).forEach(x=>L.push(["","📝 Nota",`${x.sede} ${dm(x.fecha)}: ${x.notas.length>90?x.notas.slice(0,90)+"…":x.notas}`]));
  if(NCOR)L.push(["wa","⚠ Correcciones",`${NCOR} solicitud(es) pendiente(s) de aprobación`]);
  return L}
@@ -933,7 +935,7 @@ async function xlBuild(f,e,sedes,label){
   if(!a)ALR.push([dObj(c.fecha),c.sede,"Cierre sin inventario contable","La auxiliar contable aún no registró su inventario de este día",""]);
   ["desc","cons","cort"].forEach(l=>(c[l]||[]).forEach(z=>DES.push([dObj(c.fecha),c.sede,l==="desc"?"Descuento a empleado":l==="cons"?"Consumo (empleado o socio)":"Cortesía",z.nombre||"",z.consumio||"",z.razon||"",z.responsable||"",num(z.valor)])));
   (c.cuts||[]).forEach(z=>CUT.push([dObj(c.fecha),c.sede,num(z.cant),MASAS.find(m=>m.k===z.de)?.s||"",MASAS.find(m=>m.k===z.a)?.s||"",c.por?.inv||""]));
-  ALL.forEach(x=>{const k=x.k,cd=c.inv?.[k]||{},ad=a?.inv?.[k]||{},m=mv(c.sede,c.fecha,k),ent=num(cd.entradas)+m.e,sal=num(cd.salidas)+m.s,baj=num(cd.bajas),nc=pc?.inv?.[k]||{},na=p?.inv?.[k]||{},hv=v=>v===undefined||v===""?"":num(v),qc=hv(nc.quedan),qa=hv(na.quedan);
+  ALL.forEach(x=>{const k=x.k,cd=c.inv?.[k]||{},ad=a?.inv?.[k]||{},m=mv(c.sede,c.fecha,k),ent=num(cd.entradas)+m.e,sal=num(cd.salidas)+m.s,baj=num(cd.bajas)+m.b+(k==="familiar"?(num(cd.bajasp)+m.bp)/8:0),nc=pc?.inv?.[k]||{},na=p?.inv?.[k]||{},hv=v=>v===undefined||v===""?"":num(v),qc=hv(nc.quedan),qa=hv(na.quedan);
    const ini0=I.s0==="contable"?ad.quedan:cd.quedan,ini=hv(ini0),ini2=ini===""?hv(cd.quedan):ini;
    const any=ini2!==""||qc!==""||qa!==""||ent||sal||baj||num(ad.bajas)||num(cd.porciones)||num(cd.bajasp);if(!any)return;
    const cuts=(c.cuts||[]),cin=cuts.filter(z=>z.a===k).reduce((s,z)=>s+num(z.cant),0),cout=cuts.filter(z=>z.de===k).reduce((s,z)=>s+num(z.cant),0);
@@ -942,8 +944,8 @@ async function xlBuild(f,e,sedes,label){
    const sale=Object.values(MM).filter(z=>z.sede===c.sede&&z.fecha===c.fecha&&z.k===k&&z.tipo==="salida").reduce((o,z)=>{o[z.hacia]=(o[z.hacia]||0)+num(z.cant);return o},{});
    INV.push([dObj(c.fecha),c.sede,catOf(k),x.n,ini2,ent,sal,Object.entries(sale).map(([a,b])=>a+": "+b).join(" · "),baj,nc.porciones===undefined||nc.porciones===""?"":num(nc.porciones),qc,qa,dif,con===""?"":Math.round(con*10)/10,pr,con===""?"":Math.round(con*pr)]);
    if(dif!==""&&dif!==0)ALR.push([dObj(c.fecha),c.sede,"Inventario distinto entre caja y contable",`${x.n}: caja ${qc} · contable ${qa}`,dif]);
-   const bc=num(cd.bajas),ba=num(ad.bajas),pc2=num(cd.bajasp),pa2=num(ad.bajasp);
-   if(bc>0||ba>0||pc2>0||pa2>0)BAJ.push([dObj(c.fecha),c.sede,catOf(k),x.n,bc,ba,pc2,pa2,cd.razon||"",ad.razon||"",Math.round(Math.max(bc,ba)*pr),c.por?.inv||""]);
+   const bc=num(cd.bajas)+m.b,ba=num(ad.bajas),pc2=num(cd.bajasp)+m.bp,pa2=num(ad.bajasp),rzm=Object.values(MM).filter(z=>z.tipo==="baja"&&z.sede===c.sede&&z.fecha===c.fecha&&z.k===k).map(z=>z.nota).filter(Boolean).join("; ");
+   if(bc>0||ba>0||pc2>0||pa2>0)BAJ.push([dObj(c.fecha),c.sede,catOf(k),x.n,bc,ba,pc2,pa2,[cd.razon,rzm].filter(Boolean).join("; "),ad.razon||"",Math.round(Math.max(bc,ba)*pr),c.por?.inv||""]);
    const o=(PX[c.sede+"|"+k]??={s:c.sede,k,n:x.n,cat:catOf(k),e:0,sa:0,b:0,c:0,v:0});o.e+=ent;o.sa+=sal;o.b+=Math.max(bc,ba);if(con!=="")o.c+=con,o.v+=con*pr})});
  /* ---- hoja Resumen ---- */
  const rs=sedes.map(s=>{const L=V.filter(x=>x.c.sede===s),su=k=>L.reduce((a,x)=>a+x[k],0),dc=L.reduce((a,x)=>a+(x.dc||0),0),M=L.filter(x=>x.M),debe=M.reduce((a,x)=>a+x.M.n,0),da=M.reduce((a,x)=>a+(x.v-x.M.n),0),vb=BAJ.filter(b=>b[1]===s).reduce((a,b)=>a+b[10],0);
@@ -966,7 +968,7 @@ async function xlBuild(f,e,sedes,label){
  const FCX=fcs.filter(z=>inS(z.sede)).sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:(a.t||0)-(b.t||0)).map(z=>[dObj(z.fecha),z.sede,z.categoria||"",z.proveedor||"",z.concepto||"",num(z.valor),z.conCaja?"Caja":"Banco / otra",z.por||"",z.anulada?"Anulada":z.corregido?"Corregida":"OK"]);
  xlSheet(wb,"Facturas","Facturas registradas por la auxiliar contable",sub,[{h:"Fecha",w:12,f:"date"},{h:"Sede",w:11},{h:"Categoría",w:24},{h:"Proveedor",w:24},{h:"Concepto",w:30,wrap:1},{h:"Valor",w:15,f:"money"},{h:"Pagada con",w:14},{h:"Registró",w:18},{h:"Estado",w:12}],FCX,{freezeX:2});
  xlSheet(wb,"Inventario detalle","Inventario por producto y día",sub,[{h:"Fecha",w:12,f:"date"},{h:"Sede",w:11},{h:"Categoría",w:11},{h:"Producto",w:26},{h:"Inventario inicial (del día)",w:12,f:"dec"},{h:"Entradas",w:10,f:"dec"},{h:"Salidas",w:10,f:"dec"},{h:"Salidas hacia",w:22},{h:"Bajas",w:9,f:"dec"},{h:"Porciones al final",w:11,f:"dec"},{h:"Final caja (día siguiente)",w:12,f:"dec"},{h:"Final contable (día siguiente)",w:12,f:"dec"},{h:"Dif. contable − caja",w:11,f:"dec",alert:1},{h:"Consumo (unid.)",w:11,f:"dec"},{h:"Precio",w:12,f:"money"},{h:"Valor consumido",w:15,f:"money"}],INV,{sum:[5,6,8,13,15],freezeX:4});
- const MV=Object.values(MM).filter(m=>m.fecha>=f&&m.fecha<=e&&inS(m.sede)).sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:(a.t||0)-(b.t||0)).map(m=>[dObj(m.fecha),m.hora||"",m.sede,catOf(m.k),nameOf(m.k),m.tipo==="entrada"?"Entrada":"Salida",num(m.cant),m.hacia||"",m.por||"",ROLES[m.rol]||m.rol||"",m.nota||""]);
+ const MV=Object.values(MM).filter(m=>m.fecha>=f&&m.fecha<=e&&inS(m.sede)).sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:(a.t||0)-(b.t||0)).map(m=>[dObj(m.fecha),m.hora||"",m.sede,catOf(m.k),nameOf(m.k),tlm(m),num(m.cant),m.hacia||"",m.por||"",ROLES[m.rol]||m.rol||"",m.nota||""]);
  xlSheet(wb,"Movimientos","Entradas y salidas de productos",sub,[{h:"Fecha",w:12,f:"date"},{h:"Hora",w:8},{h:"Sede",w:11},{h:"Categoría",w:11},{h:"Producto",w:26},{h:"Tipo",w:10},{h:"Cantidad",w:10,f:"dec"},{h:"Salida hacia",w:13},{h:"Registró",w:18},{h:"Rol",w:16},{h:"Nota",w:40,wrap:1}],MV,{freezeX:3});
  xlSheet(wb,"Bajas y mermas","Bajas de productos y porciones",sub,[{h:"Fecha",w:12,f:"date"},{h:"Sede",w:11},{h:"Categoría",w:11},{h:"Producto",w:26},{h:"Bajas (caja)",w:10,f:"dec"},{h:"Bajas (contable)",w:10,f:"dec"},{h:"Porciones de baja (caja)",w:12,f:"dec"},{h:"Porciones de baja (contable)",w:12,f:"dec"},{h:"Razón (caja)",w:32,wrap:1},{h:"Razón (contable)",w:32,wrap:1},{h:"Valor estimado",w:14,f:"money"},{h:"Registró inventario",w:16}],BAJ,{sum:[4,5,6,7,10]});
  xlSheet(wb,"Descuentos y cortesías","Descuentos a empleados, consumos y cortesías",sub,[{h:"Fecha",w:12,f:"date"},{h:"Sede",w:11},{h:"Tipo",w:22},{h:"Nombre",w:22},{h:"Qué consumió",w:26},{h:"Razón",w:30,wrap:1},{h:"Responsable",w:18},{h:"Valor",w:14,f:"money"}],DES,{sum:[7]});
@@ -1358,7 +1360,7 @@ document.addEventListener("change",async e=>{const t=e.target;
  if(t.id==="mss"){MSS=t.value;CONFM=false;CONFR=false;SCE=null;renderPanel()}
  if(t.id&&t.id.startsWith("ff_"))FF[t.id.slice(3)]=t.value;
  if(t.id==="ff_categoria"){const c=resolveCat(t.value);if(c&&c!==t.value){t.value=c;FF.categoria=c}}
- if(t.id==="mvt"){$("mvhw").hidden=t.value!=="salida"}});
+ if(t.id==="mvt"){$("mvhw").hidden=t.value!=="salida";$("mvnl").textContent=t.value.startsWith("baja")?"Razón de la baja (obligatoria)":"Nota (opcional) · en las bajas la razón es obligatoria"}});
 document.addEventListener("toggle",e=>{const t=e.target;if(t.dataset&&t.dataset.id)OPENS[t.dataset.id]=t.open},true);
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.id==="lp"||e.target.id==="lu"))document.querySelector('[data-a="login"]')?.click()});
 document.addEventListener("click",async e=>{
@@ -1423,10 +1425,10 @@ document.addEventListener("click",async e=>{
    openWA(weekMsg(s,mon,q.docs.map(x=>x.data())),"Reporte semanal · "+s);
    await db.doc("recordatorios/"+s+"_"+today()).set({sede:s,fecha:today(),semana:mon,por:who(),enviado:Date.now()});await logH("reporte",`Preparó el reporte semanal de ${s} (${mon})`,[],{sede:s});
    if(V==="reg"){RB=false;render()}else{RW[s]=1;renderPanel()}}catch(x){toast("No se pudo preparar el reporte.")}}
- if(d.a==="mvadd"){const k=$("mvk").value,tp=$("mvt").value,c=num($("mvc").value),h=$("mvh")?.value||"";
-  if(MC)return toast("El mes está cerrado.");if(!(c>0))return toast("Escriba una cantidad mayor a 0.");if(tp==="salida"&&!h)return toast("Elija hacia qué sede sale.");
-  try{await db.collection("movimientos").add(cl({sede:SEDE,fecha:F,k,tipo:tp,cant:c,hacia:tp==="salida"?h:"",pend:tp==="salida"?h:"",nota:$("mvn").value.trim(),por:who(),usuario:me.usuario||"",rol,uid:auth.currentUser?.uid||"",t:Date.now(),hora:new Date().toLocaleTimeString("es-CO",{hour:"2-digit",minute:"2-digit",hour12:false})}));
-   await logH("movimiento",`${tp==="entrada"?"Entrada":"Salida"} de ${c} ${nameOf(k)}${tp==="salida"?" hacia "+h:""} · ${SEDE} ${F}`,[],{fecha:F});await loadMovs();render();toast("Movimiento registrado ✓")}catch(x){toast("No se pudo registrar: "+(x?.message||x?.code||x))}}
+ if(d.a==="mvadd"){const k=$("mvk").value,tp0=$("mvt").value,tp=tp0==="bajap"?"baja":tp0,porc=tp0==="bajap",c=num($("mvc").value),h=$("mvh")?.value||"";
+  if(MC)return toast("El mes está cerrado.");if(!(c>0))return toast("Escriba una cantidad mayor a 0.");if(tp==="salida"&&!h)return toast("Elija hacia qué sede sale.");if(tp==="baja"&&$("mvn").value.trim().length<3)return toast("Escriba la razón de la baja (obligatoria).");if(porc&&k!=="familiar")return toast("Las porciones solo aplican a la pizza familiar.");
+  try{await db.collection("movimientos").add(cl({sede:SEDE,fecha:F,k,tipo:tp,cant:c,hacia:tp==="salida"?h:"",pend:tp==="salida"?h:"",...(porc?{porc:true}:{}),nota:$("mvn").value.trim(),por:who(),usuario:me.usuario||"",rol,uid:auth.currentUser?.uid||"",t:Date.now(),hora:new Date().toLocaleTimeString("es-CO",{hour:"2-digit",minute:"2-digit",hour12:false})}));
+   await logH("movimiento",`${tp==="entrada"?"Entrada":tp==="baja"?(porc?"Baja (porciones)":"Baja"):"Salida"} de ${c} ${nameOf(k)}${tp==="salida"?" hacia "+h:tp==="baja"?" · "+$("mvn").value.trim():""} · ${SEDE} ${F}`,[],{fecha:F});await loadMovs();render();toast("Movimiento registrado ✓")}catch(x){toast("No se pudo registrar: "+(x?.message||x?.code||x))}}
  if(d.a==="trok"){const m=INC.find(x=>x.id===d.id);if(!m)return;const c=num($("trq-"+d.id)?.value);if(!(c>=0)||$("trq-"+d.id)?.value==="")return toast("Escriba la cantidad que llegó.");if(MC)return toast("El mes está cerrado.");
   try{await db.collection("movimientos").add(cl({sede:SEDE,fecha:F,k:m.k,tipo:"entrada",cant:c,hacia:"",desde:m.sede,ref:m.id,nota:`Traslado desde ${m.sede}`+(c!==num(m.cant)?` (enviaron ${m.cant})`:""),por:who(),usuario:me.usuario||"",rol,uid:auth.currentUser?.uid||"",t:Date.now(),hora:new Date().toLocaleTimeString("es-CO",{hour:"2-digit",minute:"2-digit",hour12:false})}));
    await db.doc("movimientos/"+m.id).update({pend:"",confirmado:{por:who(),t:Date.now(),cant:c,fecha:F}});
@@ -1442,11 +1444,11 @@ document.addEventListener("click",async e=>{
  if(d.a==="posanulreqok"){const v=POSV.find(z=>z.id===d.id),mot=($("posam")?.value||"").trim();if(!v)return;if(mot.length<3)return toast("Escriba el motivo.");
   try{await db.collection("correcciones").add(cl({sede:v.sede,fecha:v.fecha,scope:"ven",ventaId:v.id,por:who(),usuario:me.usuario||"",rol,motivo:mot,estado:"pendiente",t:Date.now(),cambios:[{l:`Venta No. ${v.n} (${v.hora||""}) de ${cop(v.total)}`,a:"Registrada",d:"Anular"}]}));
    await logH("correccion_solicitada",`Pidió anular la venta No. ${v.n} de ${cop(v.total)} · ${v.sede} ${v.fecha}`,[],{fecha:v.fecha,sede:v.sede});$("modal").innerHTML="";toast("Solicitud enviada ✓ El administrador debe aprobarla.")}catch(x){toast("No se pudo enviar: "+(x?.message||x?.code||x))}return}
- if(d.a==="mvreq"){const m=MM[d.id];if(!m)return;$("modal").innerHTML=`<div class="modal" data-a="wax"><div class="box"><h2>Pedir quitar movimiento</h2><p class="sub">${esc(m.tipo==="entrada"?"Entrada":"Salida")} de ${esc(m.cant)} · ${esc(nameOf(m.k))} · ${esc(m.hora||"")}. El administrador o el dueño debe aprobarlo.</p><label class="f"><small>Motivo (obligatorio)</small><input id="mvrm" type="text" placeholder="Ej.: la registré dos veces"></label><div class="row" style="margin-top:10px"><button data-a="mvreqok" data-id="${esc(m.id)}">Enviar solicitud</button><button class="s" data-a="wax">Cerrar</button></div></div></div>`;return}
+ if(d.a==="mvreq"){const m=MM[d.id];if(!m)return;$("modal").innerHTML=`<div class="modal" data-a="wax"><div class="box"><h2>Pedir quitar movimiento</h2><p class="sub">${esc(tlm(m))} de ${esc(m.cant)} · ${esc(nameOf(m.k))} · ${esc(m.hora||"")}. El administrador o el dueño debe aprobarlo.</p><label class="f"><small>Motivo (obligatorio)</small><input id="mvrm" type="text" placeholder="Ej.: la registré dos veces"></label><div class="row" style="margin-top:10px"><button data-a="mvreqok" data-id="${esc(m.id)}">Enviar solicitud</button><button class="s" data-a="wax">Cerrar</button></div></div></div>`;return}
  if(d.a==="mvreqok"){const m=MM[d.id],mot=($("mvrm")?.value||"").trim();if(!m)return;if(mot.length<3)return toast("Escriba el motivo.");
-  try{await db.collection("correcciones").add(cl({sede:m.sede,fecha:m.fecha,scope:"mov",movId:m.id,por:who(),usuario:me.usuario||"",rol,motivo:mot,estado:"pendiente",t:Date.now(),cambios:[{l:`${m.tipo==="entrada"?"Entrada":"Salida"} de ${m.cant} ${nameOf(m.k)} (${m.hora||""})`,a:"Registrado",d:"Quitar"}]}));
-   await logH("correccion_solicitada",`Pidió quitar ${m.tipo==="entrada"?"la entrada":"la salida"} de ${m.cant} ${nameOf(m.k)} · ${m.sede} ${m.fecha}`,[],{fecha:m.fecha,sede:m.sede});$("modal").innerHTML="";toast("Solicitud enviada ✓ El administrador debe aprobarla.")}catch(x){toast("No se pudo enviar: "+(x?.message||x?.code||x))}return}
- if(d.a==="mvdel"){const m=MM[d.id];if(!m)return;try{await db.doc("movimientos/"+d.id).delete();await logH("movimiento_borrado",`Quitó ${m.tipo==="entrada"?"la entrada":"la salida"} de ${m.cant} ${nameOf(m.k)} · ${m.sede} ${m.fecha}`,[],{fecha:m.fecha,sede:m.sede});await loadMovs();render();toast("Movimiento quitado.")}catch(x){toast("No se pudo quitar: "+(x?.message||x?.code||x))}}
+  try{await db.collection("correcciones").add(cl({sede:m.sede,fecha:m.fecha,scope:"mov",movId:m.id,por:who(),usuario:me.usuario||"",rol,motivo:mot,estado:"pendiente",t:Date.now(),cambios:[{l:`${tlm(m)} de ${m.cant} ${nameOf(m.k)} (${m.hora||""})`,a:"Registrado",d:"Quitar"}]}));
+   await logH("correccion_solicitada",`Pidió quitar ${m.tipo==="entrada"?"la entrada":m.tipo==="baja"?"la baja":"la salida"} de ${m.cant} ${nameOf(m.k)} · ${m.sede} ${m.fecha}`,[],{fecha:m.fecha,sede:m.sede});$("modal").innerHTML="";toast("Solicitud enviada ✓ El administrador debe aprobarla.")}catch(x){toast("No se pudo enviar: "+(x?.message||x?.code||x))}return}
+ if(d.a==="mvdel"){const m=MM[d.id];if(!m)return;try{await db.doc("movimientos/"+d.id).delete();await logH("movimiento_borrado",`Quitó ${m.tipo==="entrada"?"la entrada":m.tipo==="baja"?"la baja":"la salida"} de ${m.cant} ${nameOf(m.k)} · ${m.sede} ${m.fecha}`,[],{fecha:m.fecha,sede:m.sede});await loadMovs();render();toast("Movimiento quitado.")}catch(x){toast("No se pudo quitar: "+(x?.message||x?.code||x))}}
  if(d.a==="umbsave"){const v=num($("umb").value);try{const o=AJ.umbral;AJ={...AJ,umbral:v};await db.doc("config/ajustes").set(cl(AJ));await logH("umbral",`Cambió el umbral de diferencia contable a ${cop(v)}`,[{l:"Umbral",a:cop(num(o)),d:cop(v)}]);toast("Umbral guardado ✓");renderPanel()}catch(x){toast("No se pudo guardar: "+(x?.message||x))}}
  if(d.a==="xlopen")xlOpen();
  if(d.a==="xldo")await xlGo();
