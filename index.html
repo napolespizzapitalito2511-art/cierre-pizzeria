@@ -868,20 +868,22 @@ const posInSale=k=>PS.it.reduce((a,x)=>a+(x.inv?.length?x.inv.filter(i=>i.k===k)
 const posAvail=k=>{const s=PSTK[k];if(!s)return null;return s.fin?s.a-posInSale(k):s.a-posSoldK(k)-posInSale(k)};
 const posStk=it=>{const inv=it.inv||[];if(!inv.length)return null;let m=Infinity;for(const a of inv){const v=posAvail(a.k);if(v===null||!(a.q>0))return null;m=Math.min(m,Math.floor(v/a.q+1e-9))}return m===Infinity?null:m};
 async function posStockLoad(){PSTK={};try{
- /* Existencias ahora = conteo de la mañana de hoy + entradas − salidas − bajas de hoy (movimientos y campos del cierre) ± masas cortadas − lo vendido hoy en la caja.
-    Si hoy todavía no hay conteo: conteo de ayer + lo que pasó ayer (movimientos, cierre y ventas de la caja) + lo de hoy. */
- const pd=addD(F,-1),ti=POSC?.inv||{},mnet=arr=>{const n={};arr.forEach(d=>{const x=d.data?d.data():d,c=num(x.cant);if(!x.k)return;n[x.k]=(n[x.k]||0)+(x.tipo==="entrada"?c:x.tipo==="baja"?-(x.porc?c/8:c):-c)});return n};
+ /* Existencias ahora = conteo de la mañana de hoy (el que esté primero: el de la caja o el de la auxiliar contable) + entradas − salidas − bajas de hoy ± masas cortadas − lo vendido hoy en la caja.
+    Si hoy todavía no hay conteo: conteo de ayer + lo que pasó ayer (movimientos, cierre y ventas de la caja) + lo de hoy. La cajera no puede leer el conteo de la auxiliar (lo impiden las reglas): ella usa el de la caja. */
+ const pd=addD(F,-1),mnet=arr=>{const n={};arr.forEach(d=>{const x=d.data?d.data():d,c=num(x.cant);if(!x.k)return;n[x.k]=(n[x.k]||0)+(x.tipo==="entrada"?c:x.tipo==="baja"?-(x.porc?c/8:c):-c)});return n};
  const cnt=(d,k)=>{const o=d?.inv?.[k]||{},q=o.quedan;if(q===undefined||q===""||q===null)return null;return num(q)+(k==="familiar"?num(o.porciones)/8:0)};
  const fnet=(d,k)=>{const o=d?.inv?.[k]||{};return num(o.entradas)-num(o.salidas)-num(o.bajas)-(k==="familiar"?num(o.bajasp)/8:0)};
  const cutn=(d,k)=>MASAS.some(m=>m.k===k)?(d?.cuts||[]).reduce((a,c)=>a+(c.a===k?num(c.cant):0)-(c.de===k?num(c.cant):0),0):0;
- const mq=await db.collection("movimientos").where("sede","==",SEDE).where("fecha","==",F).get(),nF=mnet(mq.docs);
- const falta=ALL.some(z=>cnt(POSC,z.k)===null);let pv=null,nP={},sP={};
- if(falta){const[a,b,c]=await Promise.all([db.doc("caja/"+SEDE+"_"+pd).get(),db.collection("movimientos").where("sede","==",SEDE).where("fecha","==",pd).get(),db.collection("ventas").where("sede","==",SEDE).where("fecha","==",pd).get()]);
-  pv=a.exists?a.data():null;nP=mnet(b.docs);c.docs.map(d=>d.data()).filter(v=>v.estado!=="anulada").forEach(v=>(v.items||[]).forEach(x=>{if(x.inv?.length)x.inv.forEach(i=>{sP[i.k]=(sP[i.k]||0)+num(x.c)*num(i.q)});else sP[x.k]=(sP[x.k]||0)+num(x.c)}))}
- ALL.forEach(z=>{const k=z.k,c0=cnt(POSC,k);let a=null;
-  if(c0!==null)a=c0;else if(pv){const p=cnt(pv,k);if(p!==null)a=p+fnet(pv,k)+cutn(pv,k)+(nP[k]||0)-(sP[k]||0)+fnet(POSC,k)+cutn(POSC,k)}
-  if(a===null)return;if(c0!==null)a+=fnet(POSC,k)+cutn(POSC,k);
-  PSTK[k]={a:a+(nF[k]||0),fin:false}})}catch(e){PSTK={}}}
+ const rd=async p=>{if(!seeA())return null;try{const g=await db.doc(p).get();return g.exists?g.data():null}catch(e){return null}};
+ const pick=(dc,da,k)=>cnt(dc,k)!==null?dc:cnt(da,k)!==null?da:null;
+ const[mq,AF]=await Promise.all([db.collection("movimientos").where("sede","==",SEDE).where("fecha","==",F).get(),rd("aux/"+SEDE+"_"+F)]),nF=mnet(mq.docs);
+ const falta=ALL.some(z=>!pick(POSC,AF,z.k));let pv=null,AP=null,nP={},sP={};
+ if(falta){const[a,ap,b,c]=await Promise.all([db.doc("caja/"+SEDE+"_"+pd).get(),rd("aux/"+SEDE+"_"+pd),db.collection("movimientos").where("sede","==",SEDE).where("fecha","==",pd).get(),db.collection("ventas").where("sede","==",SEDE).where("fecha","==",pd).get()]);
+  pv=a.exists?a.data():null;AP=ap;nP=mnet(b.docs);c.docs.map(d=>d.data()).filter(v=>v.estado!=="anulada").forEach(v=>(v.items||[]).forEach(x=>{if(x.inv?.length)x.inv.forEach(i=>{sP[i.k]=(sP[i.k]||0)+num(x.c)*num(i.q)});else sP[x.k]=(sP[x.k]||0)+num(x.c)}))}
+ ALL.forEach(z=>{const k=z.k,d0=pick(POSC,AF,k);let a=null;
+  if(d0)a=cnt(d0,k)+fnet(d0,k)+cutn(d0,k);
+  else{const dp=pick(pv,AP,k);if(dp){const dT=POSC||AF;a=cnt(dp,k)+fnet(dp,k)+cutn(dp,k)+(nP[k]||0)-(sP[k]||0)+(dT?fnet(dT,k)+cutn(dT,k):0)}}
+  if(a===null)return;PSTK[k]={a:a+(nF[k]||0),fin:false}})}catch(e){PSTK={}}}
 const posItem=id=>posCat().find(x=>x.id===id);
 const posCods=x=>String(x?.cod||"").split(/[,;]+/).map(z=>norm(z.trim())).filter(Boolean);
 const posAuto=()=>{if(PS&&!PS.pgt&&PS.pg.length===1&&!posFree()){const t=posTot();PS.pg[0].v=t>0?String(t):""}};
