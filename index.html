@@ -1036,7 +1036,7 @@ function facCard(){const L=FDAY,mk=(l,o)=>`<div class="tile"><div class="lab">${
  return`<div class="card"><div class="flt" style="margin:0;justify-content:space-between"><h2>🧾 Facturas pagadas · ${esc(F)}</h2>${PAST()?"":`<button class="s" data-a="facnew" data-ctx="pos">+ Agregar factura</button>`}</div>
  <p class="sub" style="margin:4px 0 8px">Registre aquí cada factura que pague y diga de dónde salió el dinero. La de caja menor se resta de la venta del día y va en «Facturas» del cierre; la de caja mayor o Nequi solo baja ese saldo.</p>
  <div class="tiles">${mk("Caja menor (del día)","menor")}${mk("Caja mayor","mayor")}${mk("Nequi / transferencia","nequi")}</div>
- ${L.length?`<div class="sc" style="margin-top:8px"><table><tr><th>Categoría</th><th>Proveedor</th><th>Concepto</th><th>Sale de</th><th class="n">Valor</th></tr>${L.map(x=>`<tr><td>${esc(x.categoria)}</td><td>${esc(x.proveedor||"")}</td><td>${esc(x.concepto||"")}</td><td>${ORG[orgOf(x)]}</td><td class="n">${cop(num(x.valor))}</td></tr>`).join("")}</table></div>`:`<p class="sub" style="margin-top:8px">Aún no hay facturas registradas hoy.</p>`}</div>`}
+ ${L.length?`<div class="sc" style="margin-top:8px"><table><tr><th>Categoría</th><th>Proveedor</th><th>Concepto</th><th>Sale de</th><th class="n">Valor</th><th></th></tr>${L.map(x=>`<tr><td>${esc(x.categoria)}</td><td>${esc(x.proveedor||"")}</td><td>${esc(x.concepto||"")}</td><td>${ORG[orgOf(x)]}</td><td class="n">${cop(num(x.valor))}</td><td>${rol==="cajero"&&!x.compraId?`<button class="s sm" data-a="facedit" data-id="${esc(x.id)}">Solicitar corrección</button>`:""}</td></tr>`).join("")}</table></div>`:`<p class="sub" style="margin-top:8px">Aún no hay facturas registradas hoy.</p>`}</div>`}
 function facNewModal(ctx){const cm=ctx==="cma",provs=[...new Set(FDAY.map(x=>x.proveedor).filter(Boolean))].sort(),ss=cm?CMA.ss:[SEDE];
  $("modal").innerHTML=`<div class="modal" data-a="wax"><div class="box"><h2>Agregar factura</h2><p class="sub">Después de guardar no se puede modificar; si hay un error, pida la corrección.</p><div class="g" style="margin:12px 0">
  ${cm?`<label class="f"><small>Sede</small><select id="fn_sede">${ss.map(s=>`<option ${s===CMA.s?"selected":""}>${s}</option>`).join("")}</select></label><label class="f"><small>Fecha</small><input type="date" id="fn_fecha" value="${today()}" max="${today()}"></label>`:""}
@@ -1398,10 +1398,11 @@ async function facAdd(){const v=id=>($("ff_"+id)?.value||"").trim(),sede=v("sede
   await logH("factura",`Registró factura de ${cop(val)} · ${cat} · ${provN} · ${sede} ${fecha}`,[],{fecha,sede});
   FF={sede};FM=ym(fecha);await loadFac();renderPanel();toast("Factura guardada ✓")}
  catch(x){toast("No se pudo guardar: "+(x?.message||x?.code||x));const b2=$("facbtn");if(b2)b2.disabled=false}}
-function facEdit(id){const x=FAC.find(z=>z.id===id);if(!x)return;const dir=["gerente","dueno"].includes(rol),ss=sedesF();
+const facGet=id=>FAC.find(z=>z.id===id)||FDAY.find(z=>z.id===id);
+function facEdit(id){const x=facGet(id);if(!x)return;const cj=rol==="cajero";if(cj&&x.compraId)return toast("Esta factura salió de una compra. Pida anular la compra en la sección Compras.");const dir=["gerente","dueno"].includes(rol),ss=cj?[SEDE]:sedesF();
  $("modal").innerHTML=`<div class="modal" data-a="wax"><div class="box"><h2>${dir?"Corregir factura":"Solicitar corrección de factura"}</h2><p class="sub">${dir?"El cambio se aplica de inmediato y queda en el historial.":"El administrador de la sede debe aprobar el cambio."}</p><div class="g" style="margin:12px 0">
  <label class="f"><small>Sede</small><select id="fe_sede">${ss.map(s=>`<option ${x.sede===s?"selected":""}>${s}</option>`).join("")}</select></label>
- <label class="f"><small>Fecha</small><input type="date" id="fe_fecha" value="${esc(x.fecha)}" max="${today()}"></label>
+ <label class="f"><small>Fecha</small><input type="date" id="fe_fecha" value="${esc(x.fecha)}" max="${today()}" ${cj?`min="${dMin()}"`:""}></label>
  <label class="f"><small>Categoría</small><input id="fe_categoria" list="dlcat" autocomplete="off" value="${esc(x.categoria)}"></label>
  <label class="f"><small>Proveedor</small><input id="fe_proveedor" list="dlprov" autocomplete="off" value="${esc(x.proveedor||"")}"></label>
  <label class="f"><small>Concepto</small><input id="fe_concepto" value="${esc(x.concepto||"")}"></label>
@@ -1409,19 +1410,19 @@ function facEdit(id){const x=FAC.find(z=>z.id===id);if(!x)return;const dir=["ger
  <label class="f"><small>¿De dónde salió el dinero?</small><select id="fe_origen">${Object.entries(ORG).map(([k,l])=>`<option value="${k}" ${orgOf(x)===k?"selected":""}>${l}</option>`).join("")}</select></label>
  <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="fe_anular" style="width:22px;min-height:22px"><small style="font-size:14px">Anular esta factura</small></label></div>
  <label class="f"><small>Motivo (obligatorio)</small><input id="fe_mot" type="text"></label><p class="sub" id="femsg" style="color:var(--wr)"></p>
- <div class="row" style="margin-top:10px"><button data-a="facsend" data-id="${esc(id)}">${dir?"Guardar cambio":"Enviar solicitud"}</button><button class="s" data-a="wax">Cerrar</button></div></div></div>`}
+ <div class="row" style="margin-top:10px"><button data-a="facsend" data-id="${esc(id)}">${dir?"Guardar cambio":"Enviar solicitud"}</button><button class="s" data-a="wax">Cerrar</button></div></div></div>${cj?`<datalist id="dlcat">${CATS.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><datalist id="dlprov">${[...new Set([...FDAY.map(z=>z.proveedor),...SEDES.filter(s=>s!==SEDE).map(sedeProv)].filter(Boolean))].sort().map(c=>`<option value="${esc(c)}">`).join("")}</datalist>`:""}`}
 async function applyFac(id,n){if(n.anular)await db.doc("facturas/"+id).update({anulada:true,anuladaPor:who(),ta:Date.now()});else await db.doc("facturas/"+id).update(cl({...n,corregido:{por:who(),t:Date.now()}}))}
-async function facSend(id){const x=FAC.find(z=>z.id===id);if(!x)return;const v=k=>($("fe_"+k)?.value||"").trim(),m=t=>{$("femsg").textContent=t},dir=["gerente","dueno"].includes(rol);
+async function facSend(id){const x=facGet(id);if(!x)return;const cj=rol==="cajero";const v=k=>($("fe_"+k)?.value||"").trim(),m=t=>{$("femsg").textContent=t},dir=["gerente","dueno"].includes(rol);
  const an=!!$("fe_anular")?.checked,mot=v("mot");if(!mot)return m("Escriba el motivo.");
  const cat=resolveCat(v("categoria")),val=num(v("valor")),pr=v("proveedor"),provN=provSede(pr)?sedeProv(provSede(pr)):pr;
- if(!an){if(!cat)return m("Elija una categoría de la lista.");if(!(val>0))return m("Escriba el valor.");if(!pr)return m("Escriba el proveedor.");if(!v("fecha")||v("fecha")>today())return m("Revise la fecha.");if(provSede(provN)===v("sede"))return m("El proveedor no puede ser la misma sede.")}
+ if(!an){if(!cat)return m("Elija una categoría de la lista.");if(!(val>0))return m("Escriba el valor.");if(!pr)return m("Escriba el proveedor.");if(!v("fecha")||v("fecha")>today()||(cj&&v("fecha")<dMin()))return m(cj?"La fecha debe estar entre el "+dm(dMin())+" y hoy.":"Revise la fecha.");if(provSede(provN)===v("sede"))return m("El proveedor no puede ser la misma sede.")}
  const nuevo=an?{anular:true}:{sede:v("sede"),fecha:v("fecha"),categoria:cat,proveedor:provN,concepto:v("concepto"),valor:val,conCaja:v("origen")==="menor",origen:v("origen")};
  const antes={sede:x.sede,fecha:x.fecha,categoria:x.categoria,proveedor:x.proveedor||"",concepto:x.concepto||"",valor:num(x.valor),conCaja:orgOf(x)==="menor",origen:orgOf(x)};
  const ch=an?[{l:"Factura",a:`${x.categoria} · ${x.proveedor} · ${cop(num(x.valor))}`,d:"ANULADA"}]:diff(antes,nuevo);if(!ch.length)return m("No hay cambios.");
  if(await isClosed(x.sede,x.fecha)||(!an&&await isClosed(nuevo.sede,nuevo.fecha)))return m("El mes está cerrado: no se puede corregir.");
  try{if(dir){await applyFac(id,nuevo);await logH("factura_corregida",`${an?"Anuló":"Corrigió"} la factura de ${x.proveedor} (${x.sede} ${x.fecha}): ${mot}`,ch,{fecha:x.fecha,sede:x.sede});toast("Factura corregida ✓")}
   else{await db.collection("correcciones").add(cl({sede:x.sede,fecha:x.fecha,scope:"fac",facId:id,por:who(),usuario:me.usuario||"",rol,motivo:mot,estado:"pendiente",t:Date.now(),cambios:ch,nuevo,antes}));await logH("correccion_solicitada",`Solicitó ${an?"anular":"corregir"} una factura · ${x.sede} ${x.fecha}: ${mot}`,ch,{fecha:x.fecha,sede:x.sede});toast("Solicitud enviada. Debe aprobarla la auxiliar contable, el administrador, el gerente o el dueño.")}
-  $("modal").innerHTML="";await loadFac();renderPanel()}catch(e){m("No se pudo: "+(e?.message||e?.code||e))}}
+  $("modal").innerHTML="";if(cj){await loadFDay();render()}else{await loadFac();renderPanel()}}catch(e){m("No se pudo: "+(e?.message||e?.code||e))}}
 /* ===== Compras: facturas con productos; suman solas a las entradas del inventario; a crédito con cualquier proveedor ===== */
 const canCom=()=>["cajero","auxiliar","administrador","gerente","dueno"].includes(rol),comAdm=()=>rol!=="cajero";
 let COM={s:null,m:null,L:true,C:[],PC:{},CP:[],nuevo:false,d:null,ss:[]};
