@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Cierre diario Pizzería</title>
+<script>try{var _t=localStorage.getItem("tema");if(_t==="light"||_t==="dark")document.documentElement.setAttribute("data-theme",_t)}catch(e){}</script>
 <style>
 :root{--bg:#f6f3ee;--card:#fff;--tx:#231f1b;--mu:#6f655c;--bd:#e6dfd5;--ac:#c0392b;--acf:#fff;--soft:#f3ece4;--wr:#8a4a00;--wb:#fff1e0;--ok:#006300;--bad:#b3261e;--grid:#e1e0d9;--axis:#c3c2b7;--mut:#898781;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--p1:#008300;--p2:#6250d6;--p3:#e87ba4;--p4:#c08a00;--bar:#2a78d6;--prev:#898781}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151311;--card:#211e1c;--tx:#f3ece4;--mu:#b3a89d;--bd:#38332f;--ac:#ef6a5b;--acf:#240e0b;--soft:#2b2724;--wr:#ffb15c;--wb:#3d2c18;--ok:#0ca30c;--bad:#ff8a80;--grid:#2c2c2a;--axis:#383835;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--p1:#008300;--p2:#9085e9;--p3:#d55181;--p4:#e0b030;--bar:#3987e5;color-scheme:dark}}
@@ -240,6 +241,8 @@ const dAttr=()=>(dMin()?` min="${dMin()}"`:"")+(dMax()?` max="${dMax()}"`:"");
 const APR="la auxiliar contable, el administrador o el dueño";
 const PANEL=["administrador","auxiliar","socio","gerente","dueno"],canPanel=()=>PANEL.includes(rol),sedesP=()=>me.sede==="Todas"?SEDES:[me.sede],SEDES_OP=()=>["dueno","gerente"].includes(rol)?[...SEDES,"Prueba"]:SEDES,sedesSel=()=>me.sede==="Todas"?SEDES_OP():[me.sede];
 const ss={get:k=>{try{return sessionStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{sessionStorage.setItem(k,v)}catch(e){}},del:k=>{try{sessionStorage.removeItem(k)}catch(e){}}};
+const temaNow=()=>{const a=document.documentElement.getAttribute("data-theme");return a||(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")};
+const temaSet=v=>{document.documentElement.setAttribute("data-theme",v);try{localStorage.setItem("tema",v)}catch(e){}};
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 async function hash(pw,salt){const en=new TextEncoder(),k=await crypto.subtle.importKey("raw",en.encode(pw),"PBKDF2",false,["deriveBits"]);return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:en.encode(salt),iterations:100000,hash:"SHA-256"},k,256))}
@@ -365,7 +368,7 @@ const TGRP=[["Hoy",[["reg","📝","Registro diario"],["pos","🧾","Caja registr
 const VT=k=>{for(const[,it]of TGRP){const z=it.find(a=>a[0]===k);if(z)return z[2]}return""};
 function topHtml(){const pan=canPanel(),T=TABS();
  const drawer=pan?`<div class="ov" data-a="navx"></div><nav class="dr" id="dr"><div class="drh"><b>🍕 Cierre diario</b><button class="s sm" data-a="navx" aria-label="Cerrar menú">✕</button></div><div class="dru"><b>${esc(me.nombre||"")}</b><small>${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</small></div>${TGRP.map(([n,its])=>{const L=its.filter(z=>T.some(t=>t[0]===z[0]));return L.length?`<div class="drg">${n}</div>`+L.map(([k,i,t])=>`<button class="dri ${V===k||(k==="cie"&&V==="sem")?"on":""}" data-v="${k}"><span>${i}</span>${t}${k==="cor"&&NCOR?`<span class="badge">${NCOR}</span>`:""}</button>`).join(""):""}).join("")}<div class="drf"><button class="s" data-a="logout">Salir</button></div></nav>`:"";
- return`<div class="top"><div class="r1">${pan?`<button class="s mbtn" data-a="nav" aria-label="Abrir menú">☰${NCOR?`<i class="dot"></i>`:""}</button>`:""}<span class="brand">${pan?esc(VT(V==="sem"?"cie":V)||"Cierre diario"):"🍕 Cierre diario"}</span><span class="who">${esc(me.nombre||"")} · ${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</span>${pan?"":`<button class="s sm" data-a="logout">Salir</button>`}</div>${drawer}</div>`}
+ return`<div class="top"><div class="r1">${pan?`<button class="s mbtn" data-a="nav" aria-label="Abrir menú">☰${NCOR?`<i class="dot"></i>`:""}</button>`:""}<span class="brand">${pan?esc(VT(V==="sem"?"cie":V)||"Cierre diario"):"🍕 Cierre diario"}</span><span class="who">${esc(me.nombre||"")} · ${ROLES[rol]}${me.sede?" · "+esc(me.sede):""}</span><button class="s sm" data-a="tema" aria-label="Cambiar entre fondo claro y oscuro" title="Cambiar entre fondo claro y oscuro">${temaNow()==="dark"?"☀️ Claro":"🌙 Oscuro"}</button>${pan?"":`<button class="s sm" data-a="logout">Salir</button>`}</div>${drawer}</div>`}
 
 /* ---------- productos por día (cantidades; el valor aparece al pasar el mouse) ---------- */
 let PRD={s:null,a:null,b:null,L:false,D:null};
@@ -1760,6 +1763,7 @@ document.addEventListener("click",async e=>{
   try{await signInWithEmailAndPassword(auth,(u.includes("@")?u:u+EMAIL),p)}catch(x){loginUi("Usuario o contraseña incorrectos.")}}
  if(d.a==="nav"){$("dr")?.classList.add("open");document.querySelector(".ov")?.classList.add("open");return}
  if(d.a==="navx"){$("dr")?.classList.remove("open");document.querySelector(".ov")?.classList.remove("open");return}
+ if(d.a==="tema"){temaSet(temaNow()==="dark"?"light":"dark");render();return}
  if(d.a==="logout"){leave();$("modal").innerHTML="";await signOut(auth)}});
 async function loadUsers(){try{const q=await db.collection("usuarios").get();U={};q.docs.forEach(d=>{U[d.id]=d.data()})}catch(e){U={}}}
 async function enter(m){me=m;rol=m.rol;MODE=null;SEDE=m.sede==="Todas"?"Centro":m.sede;F=today();V="reg";SF="Todas";RNG={k:"7d",f:"",t:""};PD=[];leave();
