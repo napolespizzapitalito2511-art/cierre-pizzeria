@@ -157,20 +157,26 @@ const CONFIGURADO=!Object.values(firebaseConfig).some(v=>String(v).startsWith("P
 let app,auth,fdb;if(CONFIGURADO){app=initializeApp(firebaseConfig);auth=getAuth(app);try{fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){fdb=getFirestore(app)}}
 /* Sin internet: Firestore guarda en el equipo y envía solo al volver la conexión; la promesa de escritura no termina hasta que el servidor responde.
    wr() deja seguir a la pantalla si el servidor no contesta en 3 s (queda "por enviar") y avisa si después el servidor rechaza el cambio. */
-let PEND=0;
+let PEND=0,ONL=navigator.onLine;
+/* ¿Hay internet de verdad? (el wifi puede estar prendido sin salida a internet). Se revisa cada 8 s. */
+const probe=async()=>{if(!navigator.onLine){ONL=false;barUp();return}let ok=false;try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),4000);await fetch("https://firestore.googleapis.com/",{mode:"no-cors",cache:"no-store",signal:c.signal});clearTimeout(tm);ok=true}catch(e){}ONL=ok;barUp()};
+setInterval(probe,8000);
+/* Lo que el auxiliar de caja guarda sin internet lleva la marca off/offT: las reglas la aceptan hasta con un día de retraso. Con internet no se puede guardar un día anterior. */
+const offMk=(p,d)=>{let r;try{r=rol}catch(e){}if(r!=="cajero"||!d||typeof d!=="object"||Array.isArray(d))return d;
+ if(!(/^caja\//.test(p)||p==="ventas"||p==="movimientos"))return d;return ONL?{...d,off:false}:{...d,off:true,offT:Date.now()}};
 const barUp=()=>{let b=document.getElementById("netbar");if(!b){b=document.createElement("div");b.id="netbar";b.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99999;padding:6px 10px;font:600 13px system-ui,sans-serif;text-align:center;color:#fff";document.body.appendChild(b)}
- const off=!navigator.onLine;if(!off&&!PEND){b.hidden=true;return}b.hidden=false;b.style.background=off?"#b45309":"#2563eb";
+ const off=!ONL;if(!off&&!PEND){b.hidden=true;return}b.hidden=false;b.style.background=off?"#b45309":"#2563eb";
  b.textContent=off?"📴 Sin internet · "+(PEND?PEND+" cambio(s) guardado(s) en este equipo; ":"")+"se enviarán solos cuando vuelva la conexión":"⏳ Enviando "+PEND+" cambio(s) guardado(s) sin conexión…"};
-window.addEventListener("online",barUp);window.addEventListener("offline",barUp);
+window.addEventListener("online",probe);window.addEventListener("offline",()=>{ONL=false;barUp()});
 const wr=p=>{PEND++;barUp();let late=false;p.then(()=>{PEND--;barUp()},e=>{PEND--;barUp();if(late)toast("⚠️ Un cambio guardado sin conexión no se pudo enviar: "+(e?.code||e?.message||e)+". Avise al administrador.")});
- return Promise.race([p,new Promise(r=>{if(!navigator.onLine){late=true;r()}else setTimeout(()=>{late=true;r()},3000)})])};
+ return Promise.race([p,new Promise(r=>{if(!ONL){late=true;r()}else setTimeout(()=>{late=true;r()},3000)})])};
 window.addEventListener("beforeunload",e=>{if(PEND){e.preventDefault();e.returnValue=""}});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 const snap=s=>({exists:s.exists(),data:()=>s.data(),id:s.id});
 const qsn=s=>({docs:s.docs.map(d=>({id:d.id,data:()=>d.data()}))});
 const db={
- doc:p=>{const r=doc(fdb,p);return{get:async()=>snap(await getDoc(r)),set:d=>wr(setDoc(r,d)),update:d=>wr(updateDoc(r,d)),delete:()=>wr(deleteDoc(r)),onSnapshot:(f,e)=>onSnapshot(r,x=>f(snap(x)),e)}},
- collection:c=>{const cr=collection(fdb,c);const mk=k=>{const qq=()=>k.length?query(cr,...k):cr;return{get:async()=>qsn(await getDocs(qq())),onSnapshot:(f,e)=>onSnapshot(qq(),x=>f(qsn(x)),e),where:(f,o,v)=>mk([...k,where(f,o,v)]),orderBy:(f,d)=>mk([...k,orderBy(f,d||"asc")]),limit:n=>mk([...k,limit(n)])}};return{...mk([]),add:async d=>{const r=doc(cr);await wr(setDoc(r,d));return{id:r.id}}}}
+ doc:p=>{const r=doc(fdb,p);return{get:async()=>snap(await getDoc(r)),set:d=>wr(setDoc(r,offMk(p,d))),update:d=>wr(updateDoc(r,offMk(p,d))),delete:()=>wr(deleteDoc(r)),onSnapshot:(f,e)=>onSnapshot(r,x=>f(snap(x)),e)}},
+ collection:c=>{const cr=collection(fdb,c);const mk=k=>{const qq=()=>k.length?query(cr,...k):cr;return{get:async()=>qsn(await getDocs(qq())),onSnapshot:(f,e)=>onSnapshot(qq(),x=>f(qsn(x)),e),where:(f,o,v)=>mk([...k,where(f,o,v)]),orderBy:(f,d)=>mk([...k,orderBy(f,d||"asc")]),limit:n=>mk([...k,limit(n)])}};return{...mk([]),add:async d=>{const r=doc(cr);await wr(setDoc(r,offMk(c,d)));return{id:r.id}}}}
 };
 const MASAS=[{k:"familiar",n:"Masas familiares",s:"Familiar"},{k:"mediana",n:"Masas medianas",s:"Mediana"},{k:"junior",n:"Masas junior",s:"Junior"},{k:"personal",n:"Masas personales",s:"Personal"}];
 const SIMPLE=["Quesos (tazas)","Postobón 400ml","Postobón litro","Postobón mini","Gatorade","Hit litro caja","Postobón 1.5","Postobón 2.5","Postobón 3lt","Coca-Cola 350","Coca-Cola 400","Coca-Cola 1lt","Coca-Cola 1.5lt","Coca-Cola 3lt","Combo Coca-Cola mini","Coca-Cola lata","Club Colombia","Coronita","Águila","Hamburguesa pan","Hamburguesa patacón","Carne de res","Carne de pollo","Pan perro","Perro especial","Salchicha Zenú","Salchipapa","Salchipapa especial","Papa","Combo papa","Costillas","Picadas","Mazorcada","Patacolos","Ceviche sencillo","Ceviche especial","Lasagna grande","Lasagna mediana","Churrasco","Pechuga","Choripapa"];
