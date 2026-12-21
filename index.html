@@ -171,7 +171,7 @@ const CONFIGURADO=!Object.values(firebaseConfig).some(v=>String(v).startsWith("P
 let app,auth,fdb;if(CONFIGURADO){app=initializeApp(firebaseConfig);auth=getAuth(app);try{fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){fdb=getFirestore(app)}}
 /* Sin internet: Firestore guarda en el equipo y envía solo al volver la conexión; la promesa de escritura no termina hasta que el servidor responde.
    wr() deja seguir a la pantalla si el servidor no contesta en 3 s (queda "por enviar") y avisa si después el servidor rechaza el cambio. */
-let PEND=0,ONL=navigator.onLine;
+let PEND=0,ONL=navigator.onLine,PEND0=0;
 /* ¿Hay internet de verdad? (el wifi puede estar prendido sin salida a internet). Se revisa cada 8 s. */
 const probe=async()=>{if(!navigator.onLine){ONL=false;barUp();return}let ok=false;try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),4000);await fetch("https://firestore.googleapis.com/",{mode:"no-cors",cache:"no-store",signal:c.signal});clearTimeout(tm);ok=true}catch(e){}ONL=ok;barUp()};
 setInterval(probe,8000);
@@ -179,11 +179,12 @@ setInterval(probe,8000);
 const offMk=(p,d)=>{let r;try{r=rol}catch(e){}if(r!=="cajero"||!d||typeof d!=="object"||Array.isArray(d))return d;
  if(!(/^caja\//.test(p)||p==="ventas"||p==="movimientos"||p==="empmov"))return d;return ONL?{...d,off:false}:{...d,off:true,offT:Date.now()}};
 const barUp=()=>{let b=document.getElementById("netbar");if(!b){b=document.createElement("div");b.id="netbar";b.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99999;padding:6px 10px;font:600 13px system-ui,sans-serif;text-align:center;color:#fff";document.body.appendChild(b)}
- const off=!ONL;if(!off&&!PEND){b.hidden=true;return}b.hidden=false;b.style.background=off?"#b45309":"#2563eb";
+ const off=!ONL;if(!PEND)PEND0=0;else if(!PEND0)PEND0=Date.now();if(!off&&!PEND){b.hidden=true;return}
+ if(!off&&Date.now()-PEND0<3500){b.hidden=true;clearTimeout(barUp.t);barUp.t=setTimeout(barUp,3600-(Date.now()-PEND0));return}b.hidden=false;b.style.background=off?"#b45309":"#2563eb";
  b.textContent=off?"📴 Sin internet · "+(PEND?PEND+" cambio(s) guardado(s) en este equipo; ":"")+"se enviarán solos cuando vuelva la conexión":"⏳ Enviando "+PEND+" cambio(s) guardado(s) sin conexión…"};
 window.addEventListener("online",probe);window.addEventListener("offline",()=>{ONL=false;barUp()});
 const wr=p=>{PEND++;barUp();let late=false;p.then(()=>{PEND--;barUp()},e=>{PEND--;barUp();if(late)toast("⚠️ Un cambio guardado sin conexión no se pudo enviar: "+(e?.code||e?.message||e)+". Avise al administrador.")});
- return Promise.race([p,new Promise(r=>{if(!ONL){late=true;r()}else setTimeout(()=>{late=true;r()},3000)})])};
+ return Promise.race([p,new Promise(r=>{if(!ONL){late=true;r()}else setTimeout(()=>{late=true;r()},700)})])};
 window.addEventListener("beforeunload",e=>{if(PEND){e.preventDefault();e.returnValue=""}});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 const snap=s=>({exists:s.exists(),data:()=>s.data(),id:s.id});
@@ -281,7 +282,7 @@ function lab(p){const a=p.split("."),T={base:"Base de caja",ef:"Efectivo",dat:"D
  if(a[0]==="cuts")return"Corte #"+(+a[1]+1)+" · "+({cant:"Cantidad",de:"Se cortó de",a:"A tamaño"}[a[2]]||a[2]);
  const N={desc:"Descuento",cons:"Consumo",cort:"Cortesía"};if(N[a[0]])return N[a[0]]+" #"+(+a[1]+1)+" · "+(LBL[a[2]]||a[2]);return p}
 function diff(a,b){const x=flat(a),y=flat(b),ks=[...new Set([...Object.keys(x),...Object.keys(y)])],o=[];ks.forEach(k=>{if((x[k]??"")!==(y[k]??""))o.push({l:lab(k),a:x[k]??"",d:y[k]??""})});return o}
-async function logH(tipo,resumen,cambios,extra){try{await db.collection("historial").add(cl({t:Date.now(),por:who(),usuario:me.usuario||"",rol,sede:SEDE||me.sede,tipo,resumen,cambios:(cambios||[]).slice(0,60),...(extra||{})}))}catch(e){}}
+async function logH(tipo,resumen,cambios,extra){try{db.collection("historial").add(cl({t:Date.now(),por:who(),usuario:me.usuario||"",rol,sede:SEDE||me.sede,tipo,resumen,cambios:(cambios||[]).slice(0,60),...(extra||{})})).catch(()=>{})}catch(e){}}
 /* ---------- movimientos del día (entradas y salidas) ---------- */
 let MM={},MVX={};
 function setMov(arr,f,e,sd){Object.keys(MM).forEach(id=>{const m=MM[id];if(m.fecha>=f&&m.fecha<=e&&(!sd||m.sede===sd))delete MM[id]});arr.forEach(m=>{MM[m.id]=m});
@@ -364,7 +365,7 @@ function derived(){
  if(PDIA&&PDIA.n>0){const dz=(n,d,c)=>c===""?`${n}: –`:Math.round(num(c)-d)===0?`${n}: ✓`:`${n}: ${sgn(Math.round(num(c)-d))}`,bad=C.ef!==""&&Math.round(num(C.ef)+num(C.fa)-PDIA.ef)!==0||C.dat!==""&&Math.round(num(C.dat)-PDIA.dat)!==0||C.tr!==""&&Math.round(num(C.tr)-PDIA.tr)!==0;
   h+=`<span><small>Z de la caja registradora digital · ${PDIA.n} venta(s) (venta antes de descuentos)</small>${cop(PDIA.sub)}</span><span class="${bad?"w":""}"><small>Comparación: lo que escribió en este cierre menos lo que dice la caja registradora digital</small>${[dz("Efectivo (caja + facturas)",PDIA.ef,C.ef===""?"":num(C.ef)+num(C.fa)),dz("Datáfono",PDIA.dat,C.dat),dz("Transferencias",PDIA.tr,C.tr)].join(" · ")}</span>`}
  const hn=helNow();if(hn!==null&&(hn>0||num(C.hel)>0))h+=`<span><small>Heladería vendida en la caja registradora (se suma al dinero que debe haber)</small>${cop(hn)}</span>`;
- if(FDAY.length){const fm=facO(FDAY,"menor"),fy=facO(FDAY,"mayor"),fn=facO(FDAY,"nequi"),wd=C.fa!==""&&Math.round(num(C.fa)-fm)!==0&&fm>0;h+=`<span class="${wd?"w":""}"><small>Facturas pagadas hoy (caja registradora)</small>Caja menor ${cop(fm)} (van en «Facturas» del cierre${wd?" · ⚠️ lo escrito en Facturas es distinto":""}) · Caja mayor ${cop(fy)} · Nequi ${cop(fn)} <small>(estas dos no afectan la venta del día)</small></span>`}
+ if(FDAY.length){const fm=facO(FDAY,"menor"),fy=facO(FDAY,"mayor"),fn=facO(FDAY,"nequi"),wd=C.fa!==""&&Math.round(num(C.fa)-fm)!==0&&fm>0;h+=`<span class="${wd?"w":""}"><small>Facturas pagadas hoy (caja registradora)</small>Caja menor ${cop(fm)} (van en «Facturas» del cierre${wd?" · ⚠️ lo escrito en Facturas es distinto":""})${!strict()&&C.ef!==""&&Math.round(num(C.fa)-fm)!==0?` <button class="sm" data-a="facsync">Actualizar el cierre con estas facturas</button>`:""} · Caja mayor ${cop(fy)} · Nequi ${cop(fn)} <small>(estas dos no afectan la venta del día)</small></span>`}
  if(seeA()){const fc=FDAY.filter(x=>x.conCaja).reduce((a,x)=>a+num(x.valor),0),fd=num(C.fa)-fc;h+=`<span class="${C.fa!==""&&Math.round(fd)!==0?"w":""}"><small>Facturas: cajera ${cop(num(C.fa))} · contable ${cop(fc)}</small>${C.fa===""&&!fc?"–":Math.round(fd)===0?"✅ Cuadran":"⚠️ Diferencia "+cop(fd)}</span>`}
  if(M){const kc=M.src!=="contable";h+=`<span><small>Dinero que debe haber del ${dm(M.f)} (con el inventario de hoy)${M.src==="mixto"?" · conteos mixtos":kc?" · según caja":""}</small>${M.any?cop(M.n):"–"}</span><span><small>Diferencia de ese día vs. ${kc?"el inventario de caja":"auxiliar"}</small>${M.any?cop(M.t-M.n):"Falta el conteo de ayer u hoy"}</span>`;
   if(M.any&&M.dinv!==null&&M.dinv!==undefined){const dk=M.dinv;h+=`<span class="${Math.round(dk)!==0?"w":""}"><small>Inventario de caja vs. contable (${dm(M.f)})</small>${Math.round(dk)===0?"✅ Cuentan lo mismo":"⚠️ Difieren en "+cop(Math.abs(dk))}</span>`}}
@@ -707,6 +708,13 @@ async function empLoad(){const ss=sedesP();EMP.s??=ss.length>1?"Todas":ss[0];EMP
 function empGroups(){const D=EMP.D;if(!D)return[];const G={};D.rows.forEach(r=>{const k=slug(r.n),g=G[k]??={k,n:r.n,t:0,c:0,u:"",L:[],soc:false};g.t+=r.v;g.c++;if(r.f>g.u)g.u=r.f;g.L.push(r);if((D.soc[r.s]||[]).some(x=>slug(String(x.n).trim())===k))g.soc=true});
  return Object.values(G).sort((a,b)=>b.t-a.t)}
 
+/* Si se agrega, corrige o anula una factura de caja menor después de cerrar la caja, el cierre se actualiza para que el PDF y el WhatsApp salgan corregidos. */
+async function facSync(sede,fecha){if(strict())return false;
+ try{const q=await db.collection("facturas").where("sede","==",sede).where("fecha","==",fecha).get(),fm=facO(q.docs.map(d=>d.data()),"menor"),path="caja/"+sede+"_"+fecha,g=await db.doc(path).get();
+  if(!g.exists)return false;const c=g.data();if(c.ef===""||c.ef===undefined||c.ef===null)return false;if(Math.round(num(c.fa)-fm)===0)return false;
+  await db.doc(path).update({fa:String(fm),corregido:{por:who(),t:Date.now(),motivo:"Facturas de caja menor actualizadas después del cierre"},actualizado:Date.now()});
+  await logH("edicion",`Actualizó las facturas del cierre (caja menor) de ${cop(num(c.fa))} a ${cop(fm)} · ${sede} ${fecha}`,[{l:"Facturas pagadas",a:cop(num(c.fa)),d:cop(fm)}],{fecha,sede});
+  if(sede===SEDE&&fecha===F){C.fa=String(fm);ORIGC=JSON.stringify(pickAll(C))}return true}catch(e){return false}}
 /* ================= Empleados: lista, cuentas por cobrar (consumos + adelantos − pagos) ================= */
 let EM={tab:null,L:false,mov:[],all:false,open:null};
 const emTipoN=x=>({consumo:"Consumo",adelanto:"Préstamo / adelanto",pago:"Pago (saldó)",anula:"Anulación"}[x]||x);
@@ -784,6 +792,7 @@ function barHtml(){
  else if(can&&strict()&&CONF)h=`<span class="msg">Después de guardar <b>no podrá modificar</b> esta información. Si se equivoca, solo podrá pedir una corrección. ¿Guardar?</span><button data-a="save">Sí, guardar</button><button class="s" data-a="noconf">Revisar otra vez</button>`;
  else if(can)h=`<button data-a="${strict()?"conf":"save"}">Guardar</button>`;
  else if(sc.length&&!CM)h=`<span class="msg">${PAST()&&!sc.some(lk)?"📅 Día anterior sin registro.":"🔒 Esta información ya fue guardada."}</span>`+(["cajero","auxiliar"].includes(rol)?sc.filter(z=>strict()&&(lk(z)||PAST())).map(z=>`<button data-a="corr" data-s="${z}">${lk(z)?"✏️ Solicitar corrección":"📝 Registrar este día (con aprobación)"}${sc.length>1?" · "+SN[z]:""}</button>`).join(""):"");
+ if(!strict()&&!MC&&C.ef!==""&&Math.round(num(C.fa)-facO(FDAY,"menor"))!==0)h+=`<div class="lock cm"><span>⚠️ Las facturas de caja menor de hoy (${cop(facO(FDAY,"menor"))}) no son las del cierre (${cop(num(C.fa))}).</span><button data-a="facsync">Actualizar el cierre con las facturas</button></div>`;
  if(!CM&&!CONF&&(!strict()||sc.some(lk)))h+=`<button class="s" data-a="wa">Enviar por WhatsApp</button>`;
  return`<div class="act">${h}</div>`}
 function homeHtml(){return topHtml()+`<div class="card"><h2>¿Qué va a realizar?</h2><p class="sub">${esc(me.nombre||"")} · ${esc(me.sede)}</p><label class="f" style="margin-top:8px"><small>📅 Día de trabajo (hasta ${DWIN} días atrás)</small><input type="date" id="fecha" value="${F}"${dAttr()}></label>${PAST()?`<div class="lock cm" style="margin-top:10px"><span>📅 <b>Día anterior.</b> No se puede registrar ni modificar directamente: pida una corrección, registre el día o agregue lo que faltó (venta o movimiento); lo debe aprobar ${APR}.</span></div>`:""}</div>
@@ -1521,7 +1530,9 @@ let FM=null,FSF="Todas",FAC=[],FCJ=[],FF={},PV=[];
 const canFac=()=>["auxiliar","gerente","dueno"].includes(rol);
 const sedesF=()=>rol==="auxiliar"?SEDES:sedesP();
 const shiftM=(m,n)=>{const[y,x]=m.split("-").map(Number);return new Date(y,x-1+n,1).toLocaleDateString("en-CA").slice(0,7)};
-async function isClosed(sede,fecha){await loadBQ();if(BQ[sede]&&fecha<=BQ[sede])return true;try{const d=await db.doc("cierres/"+sede+"_"+ym(fecha)).get();return d.exists&&!!d.data().cerrado}catch(e){return false}}
+const ISC={};
+async function isClosed(sede,fecha){const ck=sede+"_"+fecha.slice(0,7)+(BQ[sede]&&fecha<=BQ[sede]?"b":""),cc=ISC[ck];if(cc&&Date.now()-cc.t<45000)return cc.v;const rr=await isClosed0(sede,fecha);ISC[ck]={t:Date.now(),v:rr};return rr}
+async function isClosed0(sede,fecha){await loadBQ();if(BQ[sede]&&fecha<=BQ[sede])return true;try{const d=await db.doc("cierres/"+sede+"_"+ym(fecha)).get();return d.exists&&!!d.data().cerrado}catch(e){return false}}
 async function loadFac(){FM??=ym(today());const a=FM+"-01",b=mEnd(FM);
  try{const q=await db.collection("facturas").where("fecha",">=",a).where("fecha","<=",b).get();FAC=q.docs.map(d=>({id:d.id,...d.data()})).filter(x=>sedesF().includes(x.sede))}catch(e){FAC=[]}
  try{const q=await db.collection("caja").where("fecha",">=",a).where("fecha","<=",b).get();FCJ=q.docs.map(d=>d.data()).filter(x=>sedesF().includes(x.sede))}catch(e){FCJ=[]}
@@ -1565,6 +1576,7 @@ async function facAdd(){const v=id=>($("ff_"+id)?.value||"").trim(),sede=v("sede
  try{const provN=provSede(prov)?sedeProv(provSede(prov)):prov;
   const fr=await db.collection("facturas").add(cl({sede,fecha,categoria:cat,proveedor:provN,concepto:con,valor:val,conCaja:cc==="menor",origen:cc,por:who(),usuario:me.usuario||"",rol,t:Date.now(),...(empO?{emp:empO.id,empN:empO.n}:{})}));
   if(empO)await emLog({sede,fecha,emp:empO.id,n:empO.n,tipo:"adelanto",valor:val,ref:fr.id,nota:con||"Préstamo / adelanto"});
+  if(cc==="menor")await facSync(sede,fecha);
   if(!provSede(provN)&&!PV.some(x=>slug(x)===slug(provN))){PV.push(provN);try{await db.doc("config/proveedores").set({l:PV})}catch(e){}}
   await logH("factura",`Registró factura de ${cop(val)} · ${cat} · ${provN} · ${sede} ${fecha}`,[],{fecha,sede});
   FF={sede};FM=ym(fecha);await loadFac();renderPanel();toast("Factura guardada ✓")}
@@ -1582,7 +1594,8 @@ function facEdit(id){const x=facGet(id);if(!x)return;const cj=rol==="cajero";if(
  <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="fe_anular" style="width:22px;min-height:22px"><small style="font-size:14px">Anular esta factura</small></label></div>
  <label class="f"><small>Motivo (obligatorio)</small><input id="fe_mot" type="text"></label><p class="sub" id="femsg" style="color:var(--wr)"></p>
  <div class="row" style="margin-top:10px"><button data-a="facsend" data-id="${esc(id)}">${dir?"Guardar cambio":"Enviar solicitud"}</button><button class="s" data-a="wax">Cerrar</button></div></div></div>${cj?`<datalist id="dlcat">${CATS.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><datalist id="dlprov">${[...new Set([...FDAY.map(z=>z.proveedor),...SEDES.filter(s=>s!==SEDE).map(sedeProv)].filter(Boolean))].sort().map(c=>`<option value="${esc(c)}">`).join("")}</datalist>`:""}`}
-async function applyFac(id,n){const f=FAC.find(x=>x.id===id);
+async function applyFac(id,n){const f=FAC.find(x=>x.id===id);try{return await applyFac0(id,n,f)}finally{if(f)facSync(f.sede,f.fecha)}}
+async function applyFac0(id,n,f){
  if(n.anular){await db.doc("facturas/"+id).update({anulada:true,anuladaPor:who(),ta:Date.now()});if(f?.emp)await emLog({sede:f.sede,fecha:today(),emp:f.emp,n:f.empN,tipo:"anula",valor:num(f.valor),ref:id,nota:"Factura anulada"})}
  else{await db.doc("facturas/"+id).update(cl({...n,corregido:{por:who(),t:Date.now()}}));if(f?.emp&&n.valor!==undefined&&num(n.valor)!==num(f.valor)){const df=num(n.valor)-num(f.valor);await emLog({sede:f.sede,fecha:today(),emp:f.emp,n:f.empN,tipo:df>0?"adelanto":"anula",valor:Math.abs(df),ref:id,nota:"Ajuste por corrección de la factura"})}}}
 async function facSend(id){const x=facGet(id);if(!x)return;const cj=rol==="cajero";const v=k=>($("fe_"+k)?.value||"").trim(),m=t=>{$("femsg").textContent=t},dir=["gerente","dueno"].includes(rol);
@@ -1720,7 +1733,7 @@ const defR=s=>{if(BQ[s])return{d:addD(BQ[s],1),h:nextEnd(BQ[s])};const m=ym(toda
 const getR=s=>MSR[s]||defR(s),rtxt=(d,e)=>isMonthR(d,e)?mesN(d.slice(0,7)):`${d.slice(8)}/${d.slice(5,7)} al ${e.slice(8)}/${e.slice(5,7)}/${e.slice(0,4)}`;
 const XR=x=>x.d&&x.h?{d:x.d,h:x.h}:{d:x.m+"-01",h:mEnd(x.m)};
 const canCloseM=()=>["auxiliar","gerente","dueno"].includes(rol),canReopen=()=>["gerente","dueno"].includes(rol);
-async function loadBQ(){try{const d=await db.doc("config/bloqueo").get();BQ=d.exists?d.data():{}}catch(e){BQ={}}}
+async function loadBQ(){for(const k in ISC)delete ISC[k];try{const d=await db.doc("config/bloqueo").get();BQ=d.exists?d.data():{}}catch(e){BQ={}}}
 async function loadMes(){const ss=sedesF();if(!MSS||!(["Todas",...ss].includes(MSS)))MSS=ss.length>1?"Todas":ss[0];await loadBQ();
  const rs=ss.map(getR),a=rs.map(r=>r.d).sort()[0],b=rs.map(r=>r.h).sort().pop();
  const[cj,fc]=await Promise.all([db.collection("caja").where("fecha",">=",a).where("fecha","<=",b).get().then(q=>q.docs.map(d=>d.data())).catch(()=>[]),db.collection("facturas").where("fecha",">=",a).where("fecha","<=",b).get().then(q=>q.docs.map(d=>({id:d.id,...d.data()}))).catch(()=>[])]);
@@ -1758,7 +1771,7 @@ function mesHtml(){if(rol==="administrador")return`<div class="card"><h2>Cierre 
  let acts="";if(!cer&&canCloseM())acts=CONFM?`<span class="msg">${R0.h>=today()?"<b>Este período todavía no ha terminado.</b> ":""}Al cerrar, nadie podrá modificar ventas, inventarios, facturas ni movimientos de ${rtxt(R0.d,R0.h)} en ${esc(s)}. Solo el gerente puede reabrirlo. ¿Cerrar?</span><button data-a="mscerrar2">Sí, cerrar período</button><button class="s" data-a="msno">Cancelar</button>`:`<button data-a="mscerrar">Cerrar período</button>`;
  if(cer&&canReopen())acts=CONFR?`<span class="msg">Al reabrir, se podrán volver a modificar los datos de este mes. Quedará en el historial. ¿Reabrir?</span><button data-a="msreabrir2">Sí, reabrir</button><button class="s" data-a="msno">Cancelar</button>`:`<button class="s" data-a="msreabrir">Reabrir mes</button>`;
  return nav+st+res+`<div class="g2">${ing}${gas}</div>`+rep+(ed2?extHtml(s,x):"")+impHtml(s)+socC+`<div class="act">${acts}<button class="s" data-a="msxl">⬇ Descargar Excel</button></div>`}
-const ciSet=async(s,o)=>{const R=getR(s);await db.doc("cierres/"+s+"_"+R.h).set(cl({...(MD.ci[s]||{}),sede:s,d:R.d,h:R.h,mes:R.h.slice(0,7),...o}))};
+const ciSet=async(s,o)=>{for(const k in ISC)delete ISC[k];const R=getR(s);await db.doc("cierres/"+s+"_"+R.h).set(cl({...(MD.ci[s]||{}),sede:s,d:R.d,h:R.h,mes:R.h.slice(0,7),...o}))};
 async function mesAct(a){const s=MSS,R=getR(s);try{
  if(a==="msotros"){if(MD.ci[s]?.cerrado)return toast("El mes está cerrado.");const v=num($("mso").value),n=($("msn")?.value||"").trim();await ciSet(s,{otros:v,otrosNota:n});await logH("mes_otros",`Registró otros ingresos de ${cop(v)} en ${rtxt(R.d,R.h)} · ${s}`,[],{sede:s});toast("Guardado ✓")}
  if(a==="msext"){if(MD.ci[s]?.cerrado)return toast("El mes está cerrado.");const ext=Object.fromEntries(EXT0.map(k=>[k,num($("ex_"+k)?.value)]));await ciSet(s,{ext});await logH("mes_ext",`Actualizó otros datos del balance de ${rtxt(R.d,R.h)} · ${s}`,[],{sede:s});toast("Guardado ✓")}
@@ -2075,6 +2088,7 @@ document.addEventListener("click",async e=>{
  if(d.a==="comprodnew"){comProdModal();return}
  if(d.a==="comprodsave"){await comProdSave();return}
  if(d.a==="compcsave"){const np={...COM.PC};ALL.forEach(x=>{const e=$("cm_pc_"+x.k);if(!e)return;const v=Math.round(num(e.value.replace(/\./g,"")));if(v>0)np[x.k]=v;else delete np[x.k]});try{await db.doc("config/pcompra").set({p:np});COM.PC=np;await logH("precios_compra","Actualizó los precios de compra a Sede Centro",[],{});toast("Precios guardados ✓")}catch(e){toast("No se pudo: "+(e?.code||e?.message||e))}return}
+ if(d.a==="facsync"){const ok=await facSync(SEDE,F);toast(ok?"Cierre actualizado ✓ El PDF y el WhatsApp ya salen con las facturas corregidas.":"No se pudo actualizar (o ya estaba al día).");render();return}
  if(d.a==="emtab"){EM.tab=d.t;if(d.t==="cuentas")await emLoad();else render();return}
  if(d.a==="emnew"){emNewModal(d.ctx);return}
  if(d.a==="emnewsave"){await emNewSave(d.ctx);return}
