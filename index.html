@@ -228,7 +228,7 @@ const consT=c=>(c?.cons||[]).reduce((x,y)=>x+num(y.valor),0),ventaT=c=>venta(c)+
 const outs=c=>["desc","cons","cort"].reduce((a,l)=>a+(c?.[l]||[]).reduce((x,y)=>x+num(y.valor),0),0);
 const zdif=c=>c?.caja===""||c?.caja===undefined||c?.caja===null?null:venta(c)+outs(c)-num(c.caja);
 const zTxt=z=>z===null?"–":Math.round(z)===0?"✅ Cuadra":"⚠️ "+(z>0?"Sobran ":"Faltan ")+cop(Math.abs(z));
-const CAT_PREST="Préstamos y adelantos";
+const CAT_PREST="Préstamos y adelantos";const isPrest=c=>c===CAT_PREST||c==="Avances empleados";
 const CATS=["Liquidación","Gastos heladería","Servicios públicos","Aseo","Cena empleados","Fletes","Transporte empleados","Nómina","Gastos de venta","Otros","Combustible","Material de empaque","Moto (mantenimiento)","Papelería","Arrendamiento","Local (compras y mantenimiento)","Publicidad","Avances empleados","Anticipos socios","Cuota préstamo","Seguros / EPS","Impuestos",CAT_PREST];
 const CAT_COMPRA="Compra de mercancía";
 const resolveCat=v=>{const q=slug(String(v||"")).replace(/^_+|_+$/g,"");if(!q)return null;if(q===slug(CAT_COMPRA))return CAT_COMPRA;const ex=CATS.find(c=>slug(c).replace(/^_+|_+$/g,"")===q);if(ex)return ex;const m=CATS.filter(c=>slug(c).includes(q));return m.length===1?m[0]:null};
@@ -1039,7 +1039,7 @@ function posLive(){if(!PS||PS.done)return;posSync();const tot=posTot();
 const ppFilt=()=>{if(!PP)return;const S=new Set(PP.items.flatMap(x=>x.grupo||[]));document.querySelectorAll("table.pm tr[data-ppid]").forEach(r=>{const o=S.has(r.dataset.ppid),n=r.querySelector("input[id^=pp_n]")?.value||"",c=r.querySelector("input[id^=pp_c]")?.value||"";r.style.display=((o&&!PP.so)||(PP.f&&!norm(n+" "+c).includes(norm(PP.f))))?"none":""})};
 document.addEventListener("input",e=>{if(e.target.id==="pp_f"&&PP){PP.f=e.target.value;ppFilt();return}});
 document.addEventListener("change",e=>{if(e.target.id==="pp_so"&&PP){PP.so=e.target.checked;ppFilt()}});
-document.addEventListener("input",e=>{if(e.target.id==="ff_categoria"||e.target.id==="fn_categoria"){const w=document.getElementById(e.target.id.slice(0,2)+"_emp_w");if(w)w.hidden=resolveCat(e.target.value)!==CAT_PREST}if(e.target.id==="pos_q"){posSync();PS.q=e.target.value;const c=document.querySelector("#pos .pgrid"),pos=e.target.selectionStart;render();const q=document.getElementById("pos_q");if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(x){}}return}if(/^pos_pv/.test(e.target.id||""))PS.pgt=true;if(e.target.id==="pos_dv"){posSync();posAuto();const pv=document.getElementById("pos_pv0");if(pv&&!PS.pgt)pv.value=fmtM(String(PS.pg[0].v||""))}if(e.target.id==="pos_cn"){PS.cn=e.target.value;if(PS.emp&&norm(PS.emp.n)!==norm(PS.cn))PS.emp=null;const x=document.getElementById("pos_ems"),o=document.getElementById("pos_emok");if(x)x.innerHTML=posEmSugHtml();if(o&&!PS.emp)o.textContent="";return}if(e.target.closest&&e.target.closest("#pos,#paymodal"))posLive()});
+document.addEventListener("input",e=>{if(e.target.id==="ff_categoria"||e.target.id==="fn_categoria"){const w=document.getElementById(e.target.id.slice(0,2)+"_emp_w");if(w)w.hidden=!isPrest(resolveCat(e.target.value))}if(e.target.id==="pos_q"){posSync();PS.q=e.target.value;const c=document.querySelector("#pos .pgrid"),pos=e.target.selectionStart;render();const q=document.getElementById("pos_q");if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(x){}}return}if(/^pos_pv/.test(e.target.id||""))PS.pgt=true;if(e.target.id==="pos_dv"){posSync();posAuto();const pv=document.getElementById("pos_pv0");if(pv&&!PS.pgt)pv.value=fmtM(String(PS.pg[0].v||""))}if(e.target.id==="pos_cn"){PS.cn=e.target.value;if(PS.emp&&norm(PS.emp.n)!==norm(PS.cn))PS.emp=null;const x=document.getElementById("pos_ems"),o=document.getElementById("pos_emok");if(x)x.innerHTML=posEmSugHtml();if(o&&!PS.emp)o.textContent="";return}if(e.target.closest&&e.target.closest("#pos,#paymodal"))posLive()});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="possede"){SEDE=t.value;PS=posNew();posLoad()}else if(t.id==="posfecha"&&t.value){F=t.value;posLoad()}else if(t.closest&&t.closest("#pos")&&(t.id==="pos_dt"||t.id==="pos_dmode"||t.id==="pos_c15")){posSync();posAuto();render();posLive()}else if(t.closest&&t.closest("#paymodal")&&/^pos_pm/.test(t.id||"")){posSync();posLive()}});
 /* Cada lectura va por separado: sin internet, lo que no esté guardado en el equipo no debe tumbar toda la caja. */
 async function posLoad(){POSL=true;render();
@@ -1158,8 +1158,8 @@ function facNewModal(ctx){const cm=ctx==="cma",provs=[...new Set(FDAY.map(x=>x.p
  <datalist id="dlcat">${CATS.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><datalist id="dlprov">${provs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
  <p class="sub" id="fnmsg" style="color:var(--wr)"></p><div class="row"><button data-a="facnewsave" data-ctx="${ctx}" id="fnbtn">Guardar factura</button><button class="s" data-a="wax">Cerrar</button></div></div></div>`}
 async function facNewSave(ctx){const v=k=>($("fn_"+k)?.value||"").trim(),m=s=>{$("fnmsg").textContent=s},cm=ctx==="cma",sede=cm?v("sede"):SEDE,fecha=cm?v("fecha"):F,cat=resolveCat(v("categoria")),prov=v("proveedor"),val=Math.round(num(v("valor").replace(/\./g,""))),o=v("origen");
- const empO=cat===CAT_PREST?EMPL.find(x=>x.id===v("emp")):null;
- if(!sede)return m("Elija la sede.");if(!fecha||fecha>today())return m("Revise la fecha.");if(!cat)return m("Elija una categoría de la lista.");if(cat===CAT_PREST&&!empO)return m("Elija al empleado del préstamo o adelanto.");if(!prov)return m("Escriba el proveedor.");if(!(val>0))return m("Escriba el valor.");if(!o)return m("Diga de dónde salió el dinero.");
+ const empO=isPrest(cat)?EMPL.find(x=>x.id===v("emp")):null;
+ if(!sede)return m("Elija la sede.");if(!fecha||fecha>today())return m("Revise la fecha.");if(!cat)return m("Elija una categoría de la lista.");if(isPrest(cat)&&!empO)return m("Elija al empleado del préstamo o adelanto.");if(!prov)return m("Escriba el proveedor.");if(!(val>0))return m("Escriba el valor.");if(!o)return m("Diga de dónde salió el dinero.");
  const b=$("fnbtn");if(b)b.disabled=true;
  if(await isClosed(sede,fecha)){if(b)b.disabled=false;return m("El mes de esa fecha ya está cerrado.")}
  try{const fr=await db.collection("facturas").add(cl({sede,fecha,categoria:cat,proveedor:prov,concepto:v("concepto"),valor:val,conCaja:o==="menor",origen:o,desde:cm?"caja mayor":"caja registradora",por:who(),usuario:me.usuario||"",rol,t:Date.now(),...(empO?{emp:empO.id,empN:empO.n}:{})}));
@@ -1549,7 +1549,7 @@ function facHtml(){FM??=ym(today());const ss=sedesF(),sd=FF.sede??(ss.length===1
  <label class="f"><small>Sede</small><select id="ff_sede"><option value="">Elegir</option>${ss.map(s=>`<option ${sd===s?"selected":""}>${s}</option>`).join("")}</select></label>
  <label class="f"><small>Fecha</small><input type="date" id="ff_fecha" value="${esc(FF.fecha||today())}" max="${today()}"></label>
  <label class="f"><small>Categoría (escriba para buscar)</small><input id="ff_categoria" list="dlcat" autocomplete="off" value="${esc(FF.categoria||"")}" placeholder="Ej.: nómina, fletes…"></label>
- <label class="f" id="ff_emp_w" ${resolveCat(FF.categoria)===CAT_PREST?"":"hidden"}><small>Empleado (préstamo o adelanto)</small><select id="ff_emp">${emOpts(FF.emp||"")}</select></label>
+ <label class="f" id="ff_emp_w" ${isPrest(resolveCat(FF.categoria))?"":"hidden"}><small>Empleado (préstamo o adelanto)</small><select id="ff_emp">${emOpts(FF.emp||"")}</select></label>
  <label class="f"><small>Proveedor</small><input id="ff_proveedor" list="dlprov" autocomplete="off" value="${esc(FF.proveedor||"")}"></label>
  <label class="f"><small>Concepto</small><input id="ff_concepto" value="${esc(FF.concepto||"")}" placeholder="Ej.: queso 20 kg"></label>
  <label class="f"><small>Valor</small><input id="ff_valor" data-money="1" inputmode="numeric" autocomplete="off" value="${esc(fmtM(moneyIn(FF.valor||"")))}"></label>
@@ -1570,7 +1570,7 @@ async function facAdd(){const v=id=>($("ff_"+id)?.value||"").trim(),sede=v("sede
  if(!sede)return toast("Elija la sede.");if(!fecha)return toast("Elija la fecha.");if(fecha>today())return toast("La fecha no puede ser futura.");
  if(!cat)return toast("Elija una categoría de la lista.");if(!prov)return toast("Escriba el proveedor.");if(!(val>0))return toast("Escriba el valor.");if(!cc)return toast("Indique de dónde salió el dinero.");
  if(provSede(prov)===sede)return toast("El proveedor no puede ser la misma sede.");
- const empO=cat===CAT_PREST?EMPL.find(x=>x.id===v("emp")):null;if(cat===CAT_PREST&&!empO)return toast("Elija al empleado del préstamo o adelanto.");
+ const empO=isPrest(cat)?EMPL.find(x=>x.id===v("emp")):null;if(isPrest(cat)&&!empO)return toast("Elija al empleado del préstamo o adelanto.");
  const b=$("facbtn");if(b)b.disabled=true;
  if(await isClosed(sede,fecha)){if(b)b.disabled=false;return toast("El mes de esa fecha ya está cerrado para "+sede+".")}
  try{const provN=provSede(prov)?sedeProv(provSede(prov)):prov;
