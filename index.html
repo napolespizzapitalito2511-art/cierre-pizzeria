@@ -1270,9 +1270,10 @@ async function posCierreOpen(){if(PAST()&&strict())return toast("Día anterior: 
  if(POSC&&POSC.base!==undefined&&POSC.base!==""&&(C.base===""||C.base===undefined)){C.base=POSC.base;C.baseHora=POSC.baseHora;C.baseP=POSC.baseP}
  POSC=cl(C);PCF=false;posCierreModal()}
 const posClosed=()=>!!C.lk?.caja||(!strict()&&C.caja!==""&&C.caja!==undefined&&C.ef!=="");
-function posCierreCalc(){const d=posCierreData(),base=num(C.base),fa=facO(FDAY,"menor"),g=id=>($(id)?.value||""),cont=g("pc_cont"),dat=Math.round(num(moneyIn(g("pc_dat")))),tr=Math.round(num(moneyIn(g("pc_tr")))),pe=emEfHoy(),ef=Math.round(num(moneyIn(cont)))-base-pe,venta=ef+dat+tr+fa,outs=d.dsc+d.con+d.cor,z=venta+outs-d.sub;
+const pcN=x=>Math.round(num(String(x??"").replace(/\D/g,"")));
+function posCierreCalc(){const d=posCierreData(),base=num(C.base),fa=facO(FDAY,"menor"),g=id=>($(id)?.value||""),cont=g("pc_cont"),dat=pcN(g("pc_dat")),tr=pcN(g("pc_tr")),pe=emEfHoy(),ef=pcN(cont)-base-pe,venta=ef+dat+tr+fa,outs=d.dsc+d.con+d.cor,z=venta+outs-d.sub;
  const mdD=dat-d.by.Datáfono,mdT=tr-d.by.Transferencia;
- return{mdD,mdT,medOk:mdD===0&&mdT===0,d,base,fa,pe,cont:cont===""?null:Math.round(num(moneyIn(cont))),dat,tr,ef,venta,outs,z,debe:base+d.by.Efectivo-fa+pe}}
+ return{mdD,mdT,medOk:mdD===0&&mdT===0,d,base,fa,pe,cont:cont===""?null:pcN(cont),dat,tr,ef,venta,outs,z,debe:base+d.by.Efectivo-fa+pe}}
 function posCierreLive(){const e=$("pc_res");if(!e)return;const c=posCierreCalc();
  e.innerHTML=c.cont===null?`<span class="sub">Según la caja registradora, debería haber en la caja <b>${cop(c.debe)}</b> (base ${cop(c.base)} + efectivo vendido ${cop(c.d.by.Efectivo)}${c.fa?` − facturas pagadas ${cop(c.fa)}`:""}${c.pe?` + pagos de empleados ${cop(c.pe)}`:""}).</span>`:
  `<div class="tiles"><div class="tile"><div class="lab">Efectivo (sin la base)</div><div class="v">${cop(c.ef)}</div></div><div class="tile"><div class="lab">Venta del día (con consumos)</div><div class="v">${cop(c.venta+c.d.con)}</div></div><div class="tile"><div class="lab">Z de la caja digital</div><div class="v">${cop(c.d.sub)}</div></div></div><p style="margin:8px 0 0"><b>${Math.round(c.z)===0&&c.medOk?'<span class="okc">✅ Cuadra con la Z</span>':Math.round(c.z)===0?'<span class="rojo">⚠️ El total cuadra, pero datáfono/transferencias no coinciden con la caja registradora</span>':'<span class="rojo">'+zTxt(c.z)+'</span>'}</b> · Debería haber en caja ${cop(c.debe)}${c.cont!==null?` · contó ${cop(c.cont)}`:""}</p>${c.medOk?"":`<p class="sub rojo" style="margin:4px 0 0">La caja registradora dice: datáfono ${cop(c.d.by.Datáfono)} · transferencias ${cop(c.d.by.Transferencia)}. Usted escribió: datáfono ${cop(c.dat)} · transferencias ${cop(c.tr)}.</p>`}`}
@@ -1302,7 +1303,7 @@ async function posCierreSave(){const m=x=>{$("pc_msg").textContent=x},c=posCierr
   await logH("guardar",`Guardó el cierre de caja desde la caja registradora · ${SEDE} ${F} · base ${cop(c.base)} · Z ${zTxt(c.z).replace("⚠️ ","")}`,[],{fecha:F});
   ORIGC=JSON.stringify(pickAll(C));POSC=cl(C);PDIA=await posDia(SEDE,F).catch(()=>PDIA);toast("Cierre guardado ✓");posCierreModal();render()}
  catch(e){$("pc_foot").querySelectorAll("button").forEach(b=>b.disabled=false);m("No se pudo guardar: "+(e?.code||e?.message||e))}}
-document.addEventListener("input",e=>{if(/^pc_(cont|dat|tr)$/.test(e.target.id||""))posCierreLive()});
+document.addEventListener("input",e=>{if(/^pc_(cont|dat|tr)$/.test(e.target.id||""))setTimeout(posCierreLive,0)});
 /* ---------- resumen de ventas: pestañas Ventas · Ventas de productos · Alertas ---------- */
 const sumU=u=>u?Object.values(u).reduce((q,v)=>q+(v||0),0):null;
 const pName=k=>{const m=MASAS.find(x=>x.k===k);return m?"Pizza "+m.s.toLowerCase():nameOf(k)};
