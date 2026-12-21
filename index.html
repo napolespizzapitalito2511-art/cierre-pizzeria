@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"><link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"><link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Cierre diario Pizzería</title>
@@ -148,11 +150,14 @@ th.so{cursor:pointer}td.n,th.n{text-align:right;font-variant-numeric:tabular-num
 #printarea .sub{color:#5b6270;font-size:11.5px;margin:2px 0 6px}#printarea .ft{margin-top:16px;padding-top:8px;border-top:1px solid #dfe3ec;font-size:10.5px;color:#6a7282;text-align:center}#printarea .pdtot td{background:#1f2a44!important;color:#fff;font-weight:700;font-size:13px}#printarea .box{border:1px solid #dfe3ec;border-radius:6px;padding:8px 12px;margin:8px 0}#printarea .boxok{border-color:#1a7f37;background:#eaf6ee;color:#14532d}#printarea .boxbad{border-color:#b3261e;background:#fdecea;color:#7a1a14}
 #printarea .tk{width:72mm;margin:0 auto;font:12px/1.35 "Courier New",ui-monospace,monospace;color:#000}#printarea .tk .c{text-align:center}#printarea .tk .bn{font-size:17px;font-weight:800;letter-spacing:.06em}#printarea .tk hr{border:0;border-top:1px dashed #000;margin:6px 0}#printarea .tk .r{display:flex;justify-content:space-between;gap:8px}#printarea .tk .r span:first-child{flex:1;min-width:0}#printarea .tk .big{font-size:16px;font-weight:800}#printarea .tk .sm{font-size:10.5px}}
 #posdesc[hidden]{display:none}
+.sk{display:grid;gap:12px;padding:16px}.sk i{display:block;height:64px;border-radius:12px;background:linear-gradient(90deg,var(--bd,#e8e2da) 25%,rgba(255,255,255,.5) 50%,var(--bd,#e8e2da) 75%);background-size:200% 100%;animation:skm 1.2s infinite}@keyframes skm{to{background-position:-200% 0}}
 </style></head><body>
 <div class="wrap"><div id="app"><div class="card">Cargando…</div></div></div>
 <div id="modal"></div><div id="tip" class="tt" hidden></div><div id="toast" class="toast" hidden></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script>/* El generador de Excel pesa mucho: se baja solo cuando se necesita (y en segundo plano, ya abierta la app, para que funcione sin internet). */
+window.needXL=()=>typeof ExcelJS!=="undefined"?Promise.resolve(true):(window._xlp||(window._xlp=new Promise(r=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";s.onload=()=>r(true);s.onerror=()=>{window._xlp=null;r(false)};document.head.appendChild(s)})));
+window.addEventListener("load",()=>setTimeout(()=>{if(navigator.onLine)window.needXL()},12000));</script>
 <script type="module">
 import {initializeApp,getApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -233,9 +238,10 @@ function applyProd(){const all=[...BASEP,...(CFGP.extra||[]).filter(e=>e&&e.k&&!
  all.sort((a,b)=>ix(a.k)-ix(b.k));PROD.length=0;PROD.push(...all);ALL.length=0;ALL.push(...MASAS,...PROD)}
 const catHue=c=>{let h=0;for(const ch of String(c||""))h=(h*31+ch.charCodeAt(0))%360;return h},catChip=c=>`<span class="chip" style="--h:${catHue(c)}">${esc(c||"–")}</span>`;
 let CATX=[];
-async function loadCfg(){try{const g=await db.doc("config/productos").get();if(g.exists){CFGP={extra:[],orden:[],...g.data()};applyProd()}}catch(e){}
- try{const g=await db.doc("config/posprod").get();if(g.exists)POSCFG={items:[],...g.data()}}catch(e){}
- try{const g=await db.doc("config/categorias").get();CATX=g.exists?(g.data().l||[]):[];CATX.forEach(c=>{if(!CATS.includes(c))CATS.push(c)})}catch(e){}}
+async function loadCfg(){const g=async p=>{try{return await db.doc(p).get()}catch(e){return null}};const[a,b,c]=await Promise.all([g("config/productos"),g("config/posprod"),g("config/categorias")]);
+ if(a?.exists){CFGP={extra:[],orden:[],...a.data()};applyProd()}
+ if(b?.exists)POSCFG={items:[],...b.data()}
+ if(c){CATX=c.exists?(c.data().l||[]):[];CATX.forEach(x=>{if(!CATS.includes(x))CATS.push(x)})}}
 const DEFP={postobon_litro:8000,postobon_mini:0},P=k=>PR[k]??DEFP[k]??fake(k),nameOf=k=>ALL.find(x=>x.k===k)?.n||k;
 const blankC=()=>({base:"",ef:"",dat:"",fa:"",tr:"",caja:"",notas:"",esp:{},inv:{},cuts:[],desc:[],cons:[],cort:[],lk:{},por:{}});
 const canC=()=>["cajero","gerente","dueno"].includes(rol),canA=()=>["auxiliar","gerente","dueno"].includes(rol),seeA=()=>rol!=="cajero",canDate=()=>["gerente","dueno","socio"].includes(rol);
@@ -480,7 +486,7 @@ function prdSheet(wb,m,cols,P_){
  lab("DIFERENCIA",(c,L)=>({f:`${L}${rM}-${L}${rR}`,r:c.M.n-c.v}),{b:true});
  r++;const fr=ws.getRow(r);fr.getCell(1).value="Inventario usado";cols.forEach((c,i)=>{const x=fr.getCell(c0+i);x.value=c.M?(c.src==="contable"?"Contable":c.src==="mixto"?"Mixto":"Caja"):"";x.alignment={horizontal:"center"};x.font={size:9,color:{argb:"FF777777"}}});
  return ws}
-async function prdXl(){if(typeof ExcelJS==="undefined")return toast("No se pudo cargar el generador de Excel. Recargue la página.");
+async function prdXl(){if(!await needXL())return toast("No se pudo cargar el generador de Excel. Recargue la página.");
  const D=PRD.D;if(!D||!D.cols.some(c=>c.M))return toast("No hay inventarios para descargar.");
  const wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
  [...new Set(D.cols.map(c=>c.f.slice(0,7)))].forEach(m=>prdSheet(wb,m,D.cols.filter(c=>c.f.slice(0,7)===m),D.P));
@@ -669,7 +675,7 @@ function ipHtml(){const tabs=[["dia","Día"],["cal","Calendario"],["cmp","Caja v
  if(IP.tab==="cmp")return head+ctl+IP.ss.map(s=>ipCmpBlock(s,g(s))).join("");
  return head+ctl+IP.ss.map(s=>ipBlock(s,g(s))).join("")+ipTotCard(IP.ss.map(g).filter(Boolean),"Total de las sedes · "+ipDl(IP.f))}
 async function ipXl(){if(IP.tab==="ven")return prdXl();if(IP.tab==="pre")return toast("Elija Día, Calendario o Caja vs contable para descargar.");
- if(typeof ExcelJS==="undefined")return toast("No se pudo cargar el generador de Excel. Recargue la página.");
+ if(!await needXL())return toast("No se pudo cargar el generador de Excel. Recargue la página.");
  const D=IP.D;if(!D||!D.days.some(x=>x.rows||x.vt!==undefined))return toast("No hay datos para descargar.");
  const P_=D.P,pr=k=>P_[k]??DEFP[k]??fake(k),wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
  const sub=`${IP.ss.join(", ")} · ${D.a===D.b?dm(D.a):dm(D.a)+" a "+dm(D.b)} · el inventario final de cada día es el conteo del día siguiente`;
@@ -703,7 +709,7 @@ function empHtml(){const ss=sedesP(),D=EMP.D;
   return`<tr data-a="empo" data-k="${esc(g.k)}" style="cursor:pointer"><td>${op?"▾":"▸"} <b>${esc(g.n)}</b>${g.soc?` <span class="pill">Socio</span>`:""}</td><td class="n">${g.c}</td><td class="n"><b>${cop(g.t)}</b></td><td>${dm(g.u)}</td></tr>${det}`}).join("");
  const imp=D.rows.some(r=>r.imp)?`<p class="sub" style="margin-top:8px">Los días importados del Excel no traen el nombre de quien consumió.</p>`:"";
  return ctl+`<div class="card"><div class="g"><div class="f"><small>Total del período</small><b>${cop(tot)}</b></div><div class="f"><small>Personas</small><b>${G.length}</b></div><div class="f"><small>Registros</small><b>${D.rows.length}</b></div></div></div><div class="card"><p class="sub" style="margin:0 0 8px">Toque un nombre para ver el detalle.</p><div class="sc"><table style="min-width:420px"><tr><th>Persona</th><th class="n">Veces</th><th class="n">Total</th><th>Último</th></tr>${body}<tr><td><b>Total</b></td><td class="n">${D.rows.length}</td><td class="n"><b>${cop(tot)}</b></td><td></td></tr></table></div>${imp}</div>`}
-async function empXl(){if(typeof ExcelJS==="undefined")return toast("No se pudo cargar el generador de Excel. Recargue la página.");
+async function empXl(){if(!await needXL())return toast("No se pudo cargar el generador de Excel. Recargue la página.");
  const D=EMP.D;if(!D||!D.rows.length)return toast("No hay consumos para descargar.");
  const G=empGroups(),sub=`${EMP.s} · del ${EMP.a} al ${EMP.b}`,wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
  xlSheet(wb,"Por persona","Consumos de empleados · Total por persona",sub,[{h:"Persona",w:28},{h:"Tipo",w:12},{h:"Veces",w:10,f:"int"},{h:"Total",w:16,f:"money"},{h:"Último consumo",w:14,f:"date"}],G.map(g=>[g.n,g.soc?"Socio":"Empleado",g.c,g.t,dObj(g.u)]),{sum:[2,3]});
@@ -760,13 +766,17 @@ async function load(){
  const g=async p=>{try{const d=await db.doc(p).get();return d.exists?d.data():null}catch(e){return null}};
  const[c,p,a,pa,pr,so,ci,bq,esx]=await Promise.all([g("caja/"+key()),g("caja/"+SEDE+"_"+prevDate()),seeA()?g("aux/"+key()):null,seeA()?g("aux/"+SEDE+"_"+prevDate()):null,seeA()?g("precios/lista"):null,g("config/socios"),g("cierres/"+SEDE+"_"+ym(F)),g("config/bloqueo"),g("config/especiales")]);
  BQ=bq||{};SOC=so||{};ESPC=esx?.l||[];MC=!!ci?.cerrado||!!(BQ[SEDE]&&F<=BQ[SEDE]);FDAY=[];INC=[];
- await loadFDay();
- try{const q=await db.collection("movimientos").where("pend","==",SEDE).get();INC=q.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>(x.t||0)-(y.t||0))}catch(e){}PA=pa||{};PR=pr?.p||{};if(seeA())await loadReq();
  if(c)C={...blankC(),...c,esp:c.esp||{},lk:c.lk||{},por:c.por||{}};if(p)prev=p;if(a)A={inv:{},...a};
- ORIGC=JSON.stringify(pickAll(C));ORIGA=JSON.stringify(pickScope("aux"));
- RB=false;if(rol==="cajero"&&new Date().getDay()===1){RB=!(await g("recordatorios/"+SEDE+"_"+today()))}
- HELV=null;PDIA=null;try{PDIA=await posDia(SEDE,F);HELV=PDIA.hel}catch(e){}autoCaja();
- await loadMovs();if(canApprove())await loadCor();render()}
+ ORIGC=JSON.stringify(pickAll(C));ORIGA=JSON.stringify(pickScope("aux"));PA=pa||{};PR=pr?.p||{};
+ RB=false;HELV=null;PDIA=null;
+ /* todo lo demás se pide a la vez (antes era uno detrás de otro) */
+ await Promise.all([loadFDay(),
+  (async()=>{try{const q=await db.collection("movimientos").where("pend","==",SEDE).get();INC=q.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>(x.t||0)-(y.t||0))}catch(e){}})(),
+  seeA()?loadReq():null,
+  (async()=>{if(rol==="cajero"&&new Date().getDay()===1){RB=!(await g("recordatorios/"+SEDE+"_"+today()))}})(),
+  (async()=>{try{PDIA=await posDia(SEDE,F);HELV=PDIA.hel}catch(e){}})(),
+  loadMovs(),canApprove()?loadCor():null]);
+ autoCaja();render()}
 const pickAll=o=>{const r={};[...SC.caja,...SC.inv].forEach(k=>{r[k]=o[k]});return cl(r)};
 async function save(){
  if(PAST())return toast("Día anterior: solo puede solicitar una corrección.");
@@ -962,9 +972,14 @@ document.addEventListener("input",e=>{if(e.target.id==="pp_f"&&PP){PP.f=e.target
 document.addEventListener("change",e=>{if(e.target.id==="pp_so"&&PP){PP.so=e.target.checked;ppFilt()}});
 document.addEventListener("input",e=>{if(e.target.id==="pos_q"){posSync();PS.q=e.target.value;const c=document.querySelector("#pos .pgrid"),pos=e.target.selectionStart;render();const q=document.getElementById("pos_q");if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(x){}}return}if(/^pos_pv/.test(e.target.id||""))PS.pgt=true;if(e.target.id==="pos_dv"){posSync();posAuto();const pv=document.getElementById("pos_pv0");if(pv&&!PS.pgt)pv.value=fmtM(String(PS.pg[0].v||""))}if(e.target.closest&&e.target.closest("#pos,#paymodal"))posLive()});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="possede"){SEDE=t.value;PS=posNew();posLoad()}else if(t.id==="posfecha"&&t.value){F=t.value;posLoad()}else if(t.closest&&t.closest("#pos")&&(t.id==="pos_dt"||t.id==="pos_dmode"||t.id==="pos_c15")){posSync();posAuto();render();posLive()}else if(t.closest&&t.closest("#paymodal")&&/^pos_pm/.test(t.id||"")){posSync();posLive()}});
+/* Cada lectura va por separado: sin internet, lo que no esté guardado en el equipo no debe tumbar toda la caja. */
 async function posLoad(){POSL=true;render();
- try{const[q,pr,cj]=await Promise.all([db.collection("ventas").where("sede","==",SEDE).where("fecha","==",F).get(),db.doc("precios/lista").get(),db.doc("caja/"+SEDE+"_"+F).get(),loadFDay()]);
-  POSV=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0));PPR=pr.exists?pr.data().p||{}:{};POSC=cj.exists?cj.data():null}catch(e){toast("No se pudo cargar la caja registradora: "+(e?.code||e?.message||e))}
+ const rd=async f=>{try{return await f()}catch(e){return undefined}};
+ const[q,pr,cj]=await Promise.all([rd(()=>db.collection("ventas").where("sede","==",SEDE).where("fecha","==",F).get()),rd(()=>db.doc("precios/lista").get()),rd(()=>db.doc("caja/"+SEDE+"_"+F).get()),loadFDay()]);
+ if(q)POSV=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0));else if(!POSV.every(v=>v.sede===SEDE&&v.fecha===F))POSV=POSV.filter(v=>v.sede===SEDE&&v.fecha===F);
+ if(pr)PPR=pr.exists?pr.data().p||{}:{};
+ if(cj)POSC=cj.exists?cj.data():null;
+ if(!q&&!cj)toast("Sin conexión: se muestra lo guardado en este equipo.");
  await posStockLoad();POSL=false;if(!PS)PS=posNew();render()}
 function posRecText(v){const L=[`*Nápoles Pizza – ${v.sede}*`,`Recibo de venta No. ${v.n} · ${v.fecha} ${v.hora||""}`,...(v.tipo||v.nota?[`${v.tipo?posTipoN(v.tipo):""}${v.tipo==="mesa"&&v.mesa?" "+v.mesa:""}${v.nota?" · "+v.nota:""}`]:[]),""];
  v.items.forEach(x=>L.push(`${x.c} x ${x.n} — ${cop(x.p*x.c)}`));L.push("");L.push(`Subtotal: ${cop(v.subtotal)}`);if(v.desc>0)L.push(`${posDtN(v.descTipo)}${v.c15?" (con 15% de descuento)":""}: -${cop(v.desc)}`);L.push(`*Total: ${cop(v.total)}*`);
@@ -1160,11 +1175,13 @@ async function posSave(){if(PS.busy)return;if(PAST()&&(PS.mot||"").trim().length
 function posOpenModal(){$("modal").innerHTML=`<div class="modal" data-a="wax"><div class="box"><h2>🔓 Abrir caja registradora</h2><p class="sub">${esc(SEDE)} · ${esc(F)}</p><label class="f" style="margin-top:8px"><small>¿Con cuánto dinero inicia el día? (base de la caja)</small><input id="po_base" ${MN} placeholder="0"></label><p class="sub">Cuente lo que hay en la caja antes de vender (billetes y monedas para dar cambio). Si empieza sin base, escriba 0. Después no se puede cambiar: si se equivoca, pida una corrección.</p><p class="sub" id="po_msg" style="color:var(--wr)"></p><div class="row"><button data-a="posopensave">Abrir caja</button><button class="s" data-a="wax">Cancelar</button></div></div></div>`;setTimeout(()=>$("po_base")?.focus(),60)}
 async function posOpenSave(){const m=x=>{$("po_msg").textContent=x},raw=($("po_base")?.value||"").trim();if(raw==="")return m("Escriba la base (si no hay, escriba 0).");const b=Math.round(num(moneyIn(raw)));if(!(b>=0))return m("La base no es válida.");
  if(await isClosed(SEDE,F))return m("Ese período está cerrado.");const path="caja/"+SEDE+"_"+F,ex={base:String(b),baseHora:posHora(),baseP:who(),actualizado:Date.now()};
- try{const g=await db.doc(path).get();if(g.exists)await db.doc(path).update(ex);else await db.doc(path).set(cl({...blankC(),sede:SEDE,fecha:F,...ex}));
-  POSC={...(g.exists?g.data():{}),...ex};await logH("apertura_caja",`Abrió la caja registradora con base ${cop(b)} · ${SEDE} ${F}`,[],{fecha:F});$("modal").innerHTML="";toast("Caja abierta con base de "+cop(b)+" ✓");render()}catch(e){m("No se pudo abrir la caja: "+(e?.code||e?.message||e))}}
+ try{let g;try{g=await db.doc(path).get()}catch(e){g={exists:!!POSC,data:()=>POSC||{}}}if(g.exists)await db.doc(path).update(ex);else await db.doc(path).set(cl({...blankC(),sede:SEDE,fecha:F,...ex}));
+  POSC={...(g.exists?g.data():{}),...ex};C.base=ex.base;C.baseHora=ex.baseHora;C.baseP=ex.baseP;await logH("apertura_caja",`Abrió la caja registradora con base ${cop(b)} · ${SEDE} ${F}`,[],{fecha:F});$("modal").innerHTML="";toast("Caja abierta con base de "+cop(b)+" ✓");render()}catch(e){m("No se pudo abrir la caja: "+(e?.code||e?.message||e))}}
 let PCF=false;
 async function posCierreOpen(){if(PAST()&&strict())return toast("Día anterior: para corregir el cierre use la tarea «Cierre de caja» y pida la corrección.");
- try{await load()}catch(e){}POSC=cl(C);PCF=false;posCierreModal()}
+ try{if(ONL)await load()}catch(e){}
+ if(POSC&&POSC.base!==undefined&&POSC.base!==""&&(C.base===""||C.base===undefined)){C.base=POSC.base;C.baseHora=POSC.baseHora;C.baseP=POSC.baseP}
+ POSC=cl(C);PCF=false;posCierreModal()}
 const posClosed=()=>!!C.lk?.caja||(!strict()&&C.caja!==""&&C.caja!==undefined&&C.ef!=="");
 function posCierreCalc(){const d=posCierreData(),base=num(C.base),fa=facO(FDAY,"menor"),g=id=>($(id)?.value||""),cont=g("pc_cont"),dat=Math.round(num(moneyIn(g("pc_dat")))),tr=Math.round(num(moneyIn(g("pc_tr")))),ef=Math.round(num(moneyIn(cont)))-base,venta=ef+dat+tr+fa,outs=d.dsc+d.con+d.cor,z=venta+outs-d.sub;
  return{d,base,fa,cont:cont===""?null:Math.round(num(moneyIn(cont))),dat,tr,ef,venta,outs,z,debe:base+d.by.Efectivo-fa}}
@@ -1358,7 +1375,7 @@ function xlOpen(){const sd=me.sede==="Todas"?`<label class="f"><small>Sede</smal
 async function xlGo(){
  const f=$("xf").value,e=$("xe").value,msg=x=>{const el=$("xmsg");if(el)el.textContent=x};
  if(!f||!e)return msg("Elija las dos fechas.");if(e<f)return msg("La fecha final debe ser igual o posterior a la inicial.");if(dayDiff(f,e)>366)return msg("El máximo es un año.");
- if(typeof ExcelJS==="undefined")return msg("No se pudo cargar el generador de Excel. Revise la conexión a internet y recargue la página.");
+ if(!await needXL())return msg("No se pudo cargar el generador de Excel. Revise la conexión a internet y recargue la página.");
  const sel=me.sede==="Todas"?($("xs")?.value||"Todas"):me.sede,sedes=sel==="Todas"?SEDES:[sel];
  $("xbtn").disabled=true;msg("Generando el informe…");
  try{const wb=await xlBuild(f,e,sedes,sel);const buf=await wb.xlsx.writeBuffer();
@@ -1728,7 +1745,7 @@ function parseInv(g){const h=g[1]||[];let c0=0;for(let c=1;c<=8;c++)if(num(h[c])
  return{cols,rec:cols.reduce((a,c)=>a+c.rec,0)}}
 function matchInv(inv,dd){const used=new Set(),map={};Object.keys(dd).filter(d=>num(dd[d].v)>0).sort().forEach(d=>{const day=+d.slice(8);for(const sh of[0,1,-1,2,-2]){const j=day+sh;if(j<1||j>31||used.has(j))continue;if(Math.abs(inv.cols[j-1].rec-num(dd[d].v))<1){used.add(j);map[d]=j;break}}});return map}
 let IMPS=null,IMPB=false,CONFI=false;
-async function impLoad(files){if(typeof ExcelJS==="undefined")return toast("No se pudo cargar el lector de Excel. Recargue la página.");
+async function impLoad(files){if(!await needXL())return toast("No se pudo cargar el lector de Excel. Recargue la página.");
  IMPB=true;CONFI=false;IMPS=null;renderPanel();const by={},wn=[],invs=[];
  try{for(const f of files){const fs=SEDES.find(z=>nrm(f.name).includes(nrm(z)));if(fs&&fs!==MSS){wn.push(`«${f.name}» parece ser de ${fs} y usted está en ${MSS}: se omitió. Cambie de sede arriba y vuélvalo a cargar.`);continue}
    const wb=new ExcelJS.Workbook();await wb.xlsx.load(await f.arrayBuffer());
@@ -1811,7 +1828,7 @@ function xlConta(wb,s,x,sub){
  ws.getCell(46+K,1).value="TOTAL";const tt=ws.getCell(46+K,2);tt.value={formula:`(B${43+K}-D${43+K})+B${36+K}+B${37+K}+B${38+K}+B${39+K}+B${40+K}+B${41+K}`,result:num(x.ut)};tt.numFmt=XF.money;tt.font={bold:true};
  if(dat){ws.getCell(46+K,5).value="DATAFONO";const z=ws.getCell(47+K,6);z.value=dat;z.numFmt=XF.money;ws.getCell(47+K,5).value="Total del período"}
  ws.getCell(49+K,1).value=sub;ws.getCell(49+K,1).font={italic:true,color:{argb:"FF6B625B"}}}
-async function xlMes(){if(typeof ExcelJS==="undefined")return toast("No se pudo cargar el generador de Excel. Recargue la página.");
+async function xlMes(){if(!await needXL())return toast("No se pudo cargar el generador de Excel. Recargue la página.");
  const s=MSS,x=mesRes(s),wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
  const sub=`Sede: ${s} · ${rtxt(XR(x).d,XR(x).h)} · ${MD.ci[s]?.cerrado?"Período cerrado por "+(MD.ci[s].por||"")+(MD.ci[s].imp?" (importado de Excel)":""):"Período abierto (valores provisionales)"} · Generado por ${who()} el ${new Date().toLocaleString("es-CO")}`;
  xlBalance(wb,s,x,sub);xlConta(wb,s,x,sub);
@@ -2123,7 +2140,10 @@ document.addEventListener("click",async e=>{
  if(d.a==="logout"){leave();$("modal").innerHTML="";await signOut(auth)}});
 async function loadUsers(){try{const q=await db.collection("usuarios").get();U={};q.docs.forEach(d=>{U[d.id]=d.data()})}catch(e){U={}}}
 async function enter(m){me=m;rol=m.rol;MODE=null;SEDE=m.sede==="Todas"?"Centro":m.sede;F=today();V="reg";SF="Todas";RNG={k:"7d",f:"",t:""};PD=[];leave();
- await loadCfg();if(rol==="dueno")await loadUsers();await load();if(["socio","dueno"].includes(rol))setView("res")}
+ $("app").innerHTML='<div class="sk"><i></i><i></i><i></i></div>';
+ await Promise.all([loadCfg(),rol==="dueno"?loadUsers():null,load()]);render();if(["socio","dueno"].includes(rol))setView("res");if(rol==="cajero")setTimeout(posWarm,1500)}
+/* Deja guardado en el equipo lo que la caja registradora necesita, para que siga funcionando si se va el internet. */
+async function posWarm(){if(!ONL)return;const rd=f=>{try{return Promise.resolve(f()).catch(()=>0)}catch(e){return 0}};await Promise.all([rd(()=>db.collection("ventas").where("sede","==",SEDE).where("fecha","==",F).get()),rd(()=>db.doc("precios/lista").get()),rd(()=>db.doc("caja/"+SEDE+"_"+F).get()),rd(()=>posStockLoad())])}
 function loginUi(err){$("app").innerHTML=`<div class="card login"><h2>🍕 Cierre diario</h2><p class="sub" style="margin-bottom:12px">Inicie sesión con su usuario y contraseña.</p><label class="f"><small>Usuario</small><input id="lu" autocapitalize="none" autocomplete="username"></label><label class="f"><small>Contraseña</small><input id="lp" type="password" autocomplete="current-password"></label><p class="sub" style="color:var(--wr)">${esc(err||"")}</p><button data-a="login" style="width:100%">Entrar</button></div>`}
 if(!CONFIGURADO)msg("Falta pegar la configuración de Firebase en este archivo (ver LEEME.md, paso 3).");
 else onAuthStateChanged(auth,async u=>{if(!u){me=null;leave();return loginUi()}
