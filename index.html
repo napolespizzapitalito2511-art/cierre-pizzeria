@@ -1329,7 +1329,7 @@ const liveHtml=()=>{if(!LIVE.rows.length)return`<h2><span class="livedot"></span
  const tot=LIVE.rows.reduce((a,r)=>a+r.tot,0),n=LIVE.rows.reduce((a,r)=>a+r.n,0),hh=new Date(LIVE.ts).toLocaleTimeString("es-CO",{hour:"2-digit",minute:"2-digit"});
  return`<div class="flt" style="margin:0;justify-content:space-between"><h2><span class="livedot"></span>Ventas en vivo · hoy ${dm(today())}</h2><span class="sub" style="margin:0">Actualizado ${hh} · cada 30 s <button class="s sm" data-a="liveref">↻ Actualizar</button></span></div>
  <div class="livegrid">${LIVE.rows.length>1?`<div class="livec tot"><div class="lab">Total todas las sedes</div><div class="v">${cop(tot)}</div><div class="lab">${n} venta(s)</div></div>`:""}${LIVE.rows.map(r=>`<div class="livec"><div class="lab">${esc(r.s)}</div><div class="v">${cop(r.tot)}</div><div class="lab">${r.n} venta(s)${r.n?` · prom. ${cop(r.tot/r.n)}`:""}</div><div class="lab" style="text-transform:none;letter-spacing:0;margin-top:4px">${r.n?`Efectivo ${cop(r.ef)} · Datáfono ${cop(r.dat)} · Transf. ${cop(r.tr)}`:"Sin ventas todavía"}${r.last?`<br>Última venta: ${esc(r.last)}`:""}</div></div>`).join("")}</div>`};
-async function liveLoad(force){if(LIVE.busy||!(rol&&rol!=="cajero"&&rol!=="socio"))return;if(!force&&LIVE.rows.length&&Date.now()-LIVE.ts<15000)return;LIVE.busy=true;
+async function liveLoad(force){if(LIVE.busy||!(rol&&rol!=="cajero"))return;if(!force&&LIVE.rows.length&&Date.now()-LIVE.ts<15000)return;LIVE.busy=true;
  try{const f=today(),R=await Promise.all(sedesP().map(async s=>{const q=await db.collection("ventas").where("sede","==",s).where("fecha","==",f).get(),ok=q.docs.map(d=>d.data()).filter(v=>v.estado!=="anulada"),r={s,n:ok.length,tot:0,ef:0,dat:0,tr:0,last:""};
   ok.forEach(v=>{r.tot+=num(v.total)+consVal(v);(v.pagos||[]).forEach(p=>{if(p.m==="Efectivo")r.ef+=num(p.v);else if(p.m==="Datáfono")r.dat+=num(p.v);else if(p.m==="Transferencia")r.tr+=num(p.v)})});const lv=ok.sort((a,b)=>(b.t||0)-(a.t||0))[0];if(lv)r.last=(lv.hora||"")+" · "+cop(num(lv.total)+consVal(lv));return r}));
   LIVE={rows:R,ts:Date.now(),busy:false,err:""}}catch(e){LIVE.busy=false;LIVE.err="No se pudieron leer las ventas de hoy: "+(e?.code||e?.message||e)}
@@ -1339,7 +1339,7 @@ function resHtml(){
  const{r,cur,pr}=pdata(),a=agg(cur),p=agg(pr),sedes=SF==="Todas"?sedesP():[SF],AL=alertsList(cur,r);
  const tabs=`<div class="seg" style="margin-bottom:10px"><button class="${RTAB==="ven"?"on":""}" data-rt="ven">Ventas</button><button class="${RTAB==="prod"?"on":""}" data-rt="prod">Ventas de productos</button><button class="${RTAB==="ale"?"on":""}" data-rt="ale">Alertas${AL.length?` <span class="badge">${AL.length}</span>`:""}</button></div>`;
  const body=RTAB==="ale"?alertsHtml(AL):RTAB==="prod"?prodHtml(cur,pr,r,sedes):ventasHtml(cur,pr,r,a,p,sedes);
- return`<div class="${PL?"dim":""}">${rol!=="socio"?`<div class="lvc" id="livecard">${liveHtml()}</div>`:""}${tabs}${filtBar()}${body}</div>`}
+ return`<div class="${PL?"dim":""}"><div class="lvc" id="livecard">${liveHtml()}</div>${tabs}${filtBar()}${body}</div>`}
 function ventasHtml(cur,pr,r,a,p,sedes){
  const days=Array.from({length:r.n},(_,i)=>addD(r.f,i)),dsum=(rs,d)=>{const x=rs.filter(z=>z.fecha===d);return x.length?x.reduce((q,z)=>q+z.v,0):null};
  const tot=days.map(d=>dsum(cur,d));
