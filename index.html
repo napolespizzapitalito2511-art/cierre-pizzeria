@@ -1486,6 +1486,74 @@ async function xlGo(){
   await logH("excel",`Descargó el informe en Excel (${sel}, ${f} a ${e})`,[],{sede:sel==="Todas"?"Todas":sel});
   $("modal").innerHTML="";toast("Informe descargado ✓")}
  catch(x){msg("No se pudo generar: "+(x?.message||x?.code||x));$("xbtn").disabled=false}}
+const FXC=[...CATS.slice(0,22),CAT_COMPRA,...CATS.slice(22)],FXN=FXC.length,FXOUT=3,fxCol=n=>{let s="";while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+function fxOpen(){const ss=sedesF(),r0=getR(FSF&&FSF!=="Todas"&&ss.includes(FSF)?FSF:ss[0]);
+ $("modal").innerHTML=`<div class="modal" data-a="wax"><div class="box"><h2>📥 Descargar facturas en Excel</h2><p class="sub">Un Excel con el formato de contabilidad: una hoja por sede, una fila por día, cada categoría en su columna, los totales y los cuadros de abajo. Elija las fechas y una, dos o las tres sedes.</p>
+ <div class="g" style="margin:12px 0"><label class="f"><small>Desde</small><input type="date" id="fxf" value="${r0.d}"></label><label class="f"><small>Hasta</small><input type="date" id="fxe" value="${r0.h}"></label></div>
+ <p class="sub" style="margin:0 0 6px"><b>Sedes</b></p><div class="flt" style="margin:0 0 10px">${ss.map(s=>`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="fxs" value="${esc(s)}" ${FSF==="Todas"||FSF===s||!FSF?"checked":""}> ${esc(s)}</label>`).join("")}</div>
+ <p class="sub" id="fxmsg"></p><div class="row"><button data-a="fxdo" id="fxbtn">Descargar</button><button class="s" data-a="wax">Cerrar</button></div></div></div>`}
+async function fxGo(){const f=$("fxf").value,e=$("fxe").value,msg=x=>{const el=$("fxmsg");if(el)el.textContent=x},sedes=[...document.querySelectorAll(".fxs:checked")].map(x=>x.value);
+ if(!f||!e)return msg("Elija las dos fechas.");if(e<f)return msg("La fecha final debe ser igual o posterior a la inicial.");if(dayDiff(f,e)>93)return msg("El máximo es de 3 meses seguidos.");if(!sedes.length)return msg("Elija al menos una sede.");
+ if(!await needXL())return msg("No se pudo cargar el generador de Excel. Revise la conexión a internet y recargue la página.");
+ $("fxbtn").disabled=true;msg("Generando el Excel…");
+ try{const wb=await fxBuild(f,e,sedes),buf=await wb.xlsx.writeBuffer(),url=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})),a=document.createElement("a");
+  a.href=url;a.download=`Facturas_${sedes.join("-")}_${f}_a_${e}.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+  await logH("excel",`Descargó el Excel de facturas (${sedes.join(", ")}, ${f} a ${e})`,[],{sede:sedes.length===1?sedes[0]:"Todas"});
+  $("modal").innerHTML="";toast("Excel descargado ✓")}
+ catch(x){msg("No se pudo generar: "+(x?.message||x?.code||x));$("fxbtn").disabled=false}}
+async function fxBuild(f,e,sedes){
+ const g=async(c,a,b)=>(await db.collection(c).where("fecha",">=",a).where("fecha","<=",b).get()).docs.map(d=>({id:d.id,...d.data()}));
+ const[fcs0,cj]=await Promise.all([g("facturas",f,e).catch(()=>[]),g("caja",f,e).catch(()=>[])]),fcs=fcs0.map(catFix).filter(x=>!x.anulada);
+ const wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
+ const days=[];for(let d=f;d<=e;d=addD(d,1))days.push(d);const n=days.length,dt=s=>{const[y,m,x]=s.split("-").map(Number);return new Date(Date.UTC(y,m-1,x))};
+ const thin={style:"thin"},BD={top:thin,left:thin,bottom:thin,right:thin},NF='_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@_-',YEL={type:"pattern",pattern:"solid",fgColor:{argb:"FFFFFF00"}};
+ const sty=(c,o={})=>{c.font={name:o.f||"Calibri",size:o.s||11,bold:!!o.b};if(o.bd!==false)c.border=BD;if(o.nf)c.numFmt=o.nf;if(o.fill)c.fill=o.fill;if(o.al)c.alignment=o.al;return c};
+ const cat0=c=>{const i=FXC.indexOf(c);return i>=0?i:FXC.indexOf("Otros")};
+ for(const s of sedes){
+  const ws=wb.addWorksheet(s,{views:[{state:"frozen",xSplit:1,ySplit:1}]}),F=fcs.filter(x=>x.sede===s),cs=cj.filter(c=>c.sede===s),cT=6+FXN,sumEnd=6+FXN-FXOUT-1;
+  const VD={},byD={};cs.forEach(c=>{const d=(VD[c.fecha]??={v:0,ef:0,dat:0,tr:0,fa:0});d.v+=venta(c);d.ef+=num(c.ef);d.dat+=num(c.dat);d.tr+=num(c.tr);d.fa+=num(c.fa)});
+  F.forEach(x=>{((byD[x.fecha]??=Array.from({length:FXN},()=>[]))[cat0(x.categoria)]).push(Math.round(num(x.valor)))});
+  ws.getRow(1).height=25.5;
+  [["FECHA",1],["VENTAS",2],["FECHA",3],["GASTOS",4]].forEach(([t,c])=>sty(ws.getCell(1,c),{f:"Arial Narrow",s:10,b:1,al:{horizontal:"center",vertical:"middle",wrapText:true}}).value=t);
+  FXC.forEach((c,i)=>{const cell=ws.getCell(1,6+i);sty(cell,{f:"Arial Narrow",s:10,b:1,al:{horizontal:"center",vertical:"middle",wrapText:true}}).value=c==="Cuota préstamo"?"CUOTA\nPRÉSTAMO":c.toUpperCase()});
+  sty(ws.getCell(1,cT),{f:"Arial Narrow",s:10,b:1,al:{horizontal:"center",vertical:"middle",wrapText:true}}).value="TOTAL GASTOS";
+  days.forEach((d,k)=>{const r=k+2,L=byD[d],vd=VD[d],rowTot=L?L.reduce((a,l,i)=>i<FXN-FXOUT?a+l.reduce((x,y)=>x+y,0):a,0):0;
+   sty(ws.getCell(r,1),{nf:"dd/mm/yyyy"}).value=dt(d);sty(ws.getCell(r,3),{nf:"dd/mm/yyyy"}).value=dt(d);
+   const bv=sty(ws.getCell(r,2),{nf:NF});if(vd)bv.value=vd.v;
+   sty(ws.getCell(r,4),{nf:NF}).value={formula:"+"+fxCol(cT)+r,result:rowTot};sty(ws.getCell(r,5),{});
+   FXC.forEach((c,i)=>{const cell=sty(ws.getCell(r,6+i),{nf:NF}),l=L?.[i]||[];if(l.length){cell.value=l.length>1?{formula:l.join("+"),result:l.reduce((a,b)=>a+b,0)}:l[0];cell.fill=YEL}});
+   sty(ws.getCell(r,cT),{nf:NF,b:1}).value={formula:`SUM(F${r}:${fxCol(sumEnd)}${r})`,result:rowTot}});
+  const t=n+3,r1=2,r2=n+1,tot=(c,res)=>({formula:`SUM(${fxCol(c)}${r1}:${fxCol(c)}${r2})`,result:res});
+  const colSum=i=>Object.values(byD).reduce((a,L)=>a+L[i].reduce((x,y)=>x+y,0),0),totG=Object.values(byD).reduce((a,L)=>a+L.reduce((a2,l,i)=>i<FXN-FXOUT?a2+l.reduce((x,y)=>x+y,0):a2,0),0),totV=Object.values(VD).reduce((a,d)=>a+d.v,0);
+  sty(ws.getCell(t,2),{nf:NF,b:1}).value=tot(2,totV);sty(ws.getCell(t,4),{nf:NF,b:1}).value=tot(4,totG);sty(ws.getCell(t,1),{b:1}).value="TOTAL";
+  FXC.forEach((c,i)=>sty(ws.getCell(t,6+i),{nf:NF,b:1}).value=tot(6+i,colSum(i)));sty(ws.getCell(t,cT),{nf:NF,b:1}).value=tot(cT,totG);
+  // otros ingresos que la app conoce
+  let otr=0,emp=0,soc=0;const sn=new Set((SOC[s]||[]).map(x=>slug(String(x.n).trim())));
+  fcs.filter(x=>x.sede!==s&&provSede(x.proveedor)===s).forEach(x=>otr+=num(x.valor));
+  cs.forEach(c=>(c.cons||[]).forEach(z=>{const k=slug(String(z.nombre||"").trim());if(k&&sn.has(k))soc+=num(z.valor);else emp+=num(z.valor)}));
+  const b0=t+2,rows=[["Reserva",null],["Pago de otras sedes",otr||null],["Empleados (consumos)",emp||null],["RAPPI",null],["Socios (consumos)",soc||null],["Otros ingresos",null]];
+  rows.forEach(([l,v],i)=>{sty(ws.getCell(b0+i,1),{b:1}).value=l;const c=sty(ws.getCell(b0+i,2),{nf:NF,fill:v==null?YEL:undefined});if(v!=null)c.value=Math.round(v)});
+  const e1=b0+6+1;sty(ws.getCell(e1,1),{b:1}).value="Sumatoria de ventas";sty(ws.getCell(e1,2),{nf:NF,b:1}).value={formula:`SUM(B${r1}:B${r2})`,result:totV};
+  sty(ws.getCell(e1,3),{b:1}).value="Sm Gastos";sty(ws.getCell(e1,4),{nf:NF,b:1}).value={formula:`SUM(D${r1}:D${r2})`,result:totG};
+  sty(ws.getCell(e1+1,3),{b:1}).value="Ventas − gastos";sty(ws.getCell(e1+1,4),{nf:NF,b:1}).value={formula:`B${e1}-D${e1}`,result:totV-totG};
+  const ing=Math.round(otr+emp+soc);sty(ws.getCell(e1+2,1),{b:1}).value="TOTAL";sty(ws.getCell(e1+2,2),{nf:NF,b:1}).value={formula:`(B${e1}-D${e1})+SUM(B${b0}:B${b0+5})`,result:totV-totG+ing};
+  // datáfono / canales
+  const dr=e1+4;sty(ws.getCell(dr,1),{b:1}).value="DATÁFONO Y CANALES";sty(ws.getCell(dr,2),{b:1}).value="VALOR";
+  ["CREDIBANCO YUSELFI","NEQUI CARLOS","NEQUI JUAN RUIZ","NEQUI CARMENZA","QR BANCOLOMBIA","QR YUSELFI"].forEach((l,i)=>{sty(ws.getCell(dr+1+i,1)).value=l;sty(ws.getCell(dr+1+i,2),{nf:NF,fill:YEL})});
+  sty(ws.getCell(dr+7,1),{b:1}).value="Suma canales";sty(ws.getCell(dr+7,2),{nf:NF,b:1}).value={formula:`SUM(B${dr+1}:B${dr+6})`,result:0};
+  sty(ws.getCell(dr+8,1),{b:1}).value="Diferencia con TOTAL";sty(ws.getCell(dr+8,2),{nf:NF,b:1}).value={formula:`B${dr+7}-B${e1+2}`,result:-(totV-totG+ing)};
+  // medios por día
+  const mr=dr+11;["FECHA","EFECTIVO","DATÁFONO","TRANSFERENCIAS","FACTURAS PAGADAS CON LA CAJA","TOTAL VENTA"].forEach((h,i)=>sty(ws.getCell(mr,1+i),{f:"Arial Narrow",s:10,b:1,al:{horizontal:"center",vertical:"middle",wrapText:true}}).value=h);
+  ws.getRow(mr).height=30;const MS={ef:0,dat:0,tr:0,fa:0};
+  days.forEach((d,k)=>{const r=mr+1+k,v=VD[d]||{ef:0,dat:0,tr:0,fa:0,v:0};sty(ws.getCell(r,1),{nf:"dd/mm/yyyy"}).value=dt(d);["ef","dat","tr","fa"].forEach((q,i)=>{MS[q]+=v[q];const c=sty(ws.getCell(r,2+i),{nf:NF});if(v[q])c.value=Math.round(v[q])});sty(ws.getCell(r,6),{nf:NF,b:1}).value={formula:`SUM(B${r}:E${r})`,result:v.v}});
+  const mt=mr+n+1;sty(ws.getCell(mt,1),{b:1}).value="TOTAL";[2,3,4,5,6].forEach((c,i)=>sty(ws.getCell(mt,c),{nf:NF,b:1}).value={formula:`SUM(${fxCol(c)}${mr+1}:${fxCol(c)}${mt-1})`,result:i<4?MS[["ef","dat","tr","fa"][i]]:totV});
+  ws.getColumn(1).width=24;ws.getColumn(2).width=16;ws.getColumn(3).width=16;ws.getColumn(4).width=16;ws.getColumn(5).width=10;for(let c=6;c<=cT;c++)ws.getColumn(c).width=15;
+  ws.getCell(1,cT+2).value="Nota: «TOTAL GASTOS» suma desde LIQUIDACIÓN hasta COMPRA DE MERCANCÍA. Bajas, Consumos y Cortesías no son gastos de caja y no se suman. Celdas amarillas: días con gastos o valores para llenar a mano."}
+ const wd=wb.addWorksheet("Detalle facturas",{views:[{state:"frozen",ySplit:1}]}),H=["Fecha","Sede","Categoría","Proveedor","N.º factura","Concepto","Cantidad","Valor unitario","Valor","Pagada con","Registró"];
+ H.forEach((h,i)=>sty(wd.getCell(1,1+i),{b:1,fill:{type:"pattern",pattern:"solid",fgColor:{argb:"FFD9D9D9"}}}).value=h);
+ fcs.filter(x=>sedes.includes(x.sede)).sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:SEDES.indexOf(a.sede)-SEDES.indexOf(b.sede)).forEach((x,i)=>{const r=i+2,o=[dt(x.fecha),x.sede,x.categoria,x.proveedor||"",x.nfactura||"",[x.concepto,x.empN,x.socio&&"socio "+x.socio].filter(Boolean).join(" · "),num(x.cant)||"",num(x.vunit)||"",Math.round(num(x.valor)),ORG[orgOf(x)]||"",x.por||""];o.forEach((v,j)=>{const c=sty(wd.getCell(r,1+j),{nf:j===0?"dd/mm/yyyy":j>=7&&j<=8?NF:undefined});c.value=v})});
+ [12,10,22,24,12,40,10,14,14,22,18].forEach((w,i)=>wd.getColumn(1+i).width=w);
+ return wb}
 async function xlBuild(f,e,sedes,label){
  const pf=addD(f,-1),g=async(c,a,b)=>(await db.collection(c).where("fecha",">=",a).where("fecha","<=",b).get()).docs.map(d=>({id:d.id,...d.data()})),inS=s=>sedes.includes(s);
  const[cj,ax,mvs,fcs]=await Promise.all([g("caja",f,addD(e,1)),g("aux",f,addD(e,1)),g("movimientos",f,e),g("facturas",f,e).catch(()=>[])]);
@@ -1615,7 +1683,7 @@ function facHtml(){FM??=ym(today());const ss=[...sedesF(),...sedesSel().filter(z
  const cq={};FCJ.forEach(c=>{if(FSF!=="Todas"&&c.sede!==FSF)return;cq[c.sede+"_"+c.fecha]={s:c.sede,f:c.fecha,cj:num(c.fa),ct:0}});
  act.filter(x=>x.conCaja).forEach(x=>{const k=x.sede+"_"+x.fecha;(cq[k]??={s:x.sede,f:x.fecha,cj:0,ct:0}).ct+=num(x.valor)});
  const cr=Object.values(cq).filter(x=>x.cj||x.ct).sort((a,b)=>a.f<b.f?1:a.f>b.f?-1:SEDES.indexOf(a.s)-SEDES.indexOf(b.s)),nbad=cr.filter(x=>Math.round(x.cj-x.ct)!==0).length;
- const nav=`<div class="flt" style="margin:0 0 10px"><button class="s sm" data-fm="-1">◀</button><b>${mesN(FM)}</b><button class="s sm" data-fm="1">▶</button>${ss.length>1?`<select id="fsf"><option>Todas</option>${ss.map(s=>`<option ${FSF===s?"selected":""}>${s}</option>`).join("")}</select>`:""}</div>`;
+ const nav=`<div class="flt" style="margin:0 0 10px"><button class="s sm" data-fm="-1">◀</button><b>${mesN(FM)}</b><button class="s sm" data-fm="1">▶</button><button class="s sm" data-a="fxopen">📥 Descargar Excel</button>${ss.length>1?`<select id="fsf"><option>Todas</option>${ss.map(s=>`<option ${FSF===s?"selected":""}>${s}</option>`).join("")}</select>`:""}</div>`;
  return dls+form+catCard()+`<div class="card"><h2>Facturas del mes</h2>${nav}${facFiltHtml()}<div class="sc"><table class="tb" style="min-width:860px"><thead><tr>${[["fecha","Fecha"],["sede","Sede"],["cat","Categoría"],["prov","Proveedor"]].map(([k,n])=>`<th data-a="facsort" data-k="${k}" style="cursor:pointer">${n}<i>${FQ.ord===k?(FQ.dir>0?" ▲":" ▼"):""}</i></th>`).join("")}<th>Concepto</th><th class="n" data-a="facsort" data-k="val" style="cursor:pointer">Valor<i>${FQ.ord==="val"?(FQ.dir>0?" ▲":" ▼"):""}</i></th><th data-a="facsort" data-k="org" style="cursor:pointer">Pagada con<i>${FQ.ord==="org"?(FQ.dir>0?" ▲":" ▼"):""}</i></th><th>Registró</th><th></th></tr></thead><tbody id="fac_tb">${P.rows}</tbody></table></div><div class="tot" id="fac_tot">${P.totH}</div></div>
  <div class="g2"><div class="card"><h2>Cuadre con la caja</h2><p class="sub" style="margin-bottom:8px">Facturas que anotó la cajera en el cierre frente a las facturas pagadas con la caja que registró la auxiliar contable. ${nbad?`<b style="color:var(--bad)">${nbad} día(s) no cuadran.</b>`:"Todo cuadra."}</p><div class="sc"><table><tr><th>Fecha</th><th>Sede</th><th class="n">Cajera</th><th class="n">Contable</th><th>Cuadre</th></tr>${cr.map(x=>{const d=x.cj-x.ct;return`<tr><td>${dm(x.f)}</td><td>${esc(x.s)}</td><td class="n">${cop(x.cj)}</td><td class="n">${cop(x.ct)}</td><td class="${Math.round(d)?"w":""}">${Math.round(d)?"⚠️ "+cop(d):"✅"}</td></tr>`}).join("")||`<tr><td colspan="5" class="sub">Sin datos.</td></tr>`}</table></div></div>
  <div class="card"><h2>Gastos por categoría</h2><div class="sc"><table id="fac_cat">${P.catH}</table></div></div></div>`}
@@ -2262,6 +2330,8 @@ document.addEventListener("click",async e=>{
  if(d.a==="mvdel"){const m=MM[d.id];if(!m)return;try{await db.doc("movimientos/"+d.id).delete();await logH("movimiento_borrado",`Quitó ${m.tipo==="entrada"?"la entrada":m.tipo==="baja"?"la baja":"la salida"} de ${m.cant} ${nameOf(m.k)} · ${m.sede} ${m.fecha}`,[],{fecha:m.fecha,sede:m.sede});await loadMovs();render();toast("Movimiento quitado.")}catch(x){toast("No se pudo quitar: "+(x?.message||x?.code||x))}}
  if(d.a==="umbsave"){const v=num($("umb").value);try{const o=AJ.umbral;AJ={...AJ,umbral:v};await db.doc("config/ajustes").set(cl(AJ));await logH("umbral",`Cambió el umbral de diferencia contable a ${cop(v)}`,[{l:"Umbral",a:cop(num(o)),d:cop(v)}]);toast("Umbral guardado ✓");renderPanel()}catch(x){toast("No se pudo guardar: "+(x?.message||x))}}
  if(d.a==="xlopen")xlOpen();
+ if(d.a==="fxopen"){fxOpen();return}
+ if(d.a==="fxdo"){await fxGo();return}
  if(d.a==="xldo")await xlGo();
  if(d.a==="conf"){CONF=true;render()}
  if(d.a==="noconf"){CONF=false;render()}
