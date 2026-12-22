@@ -651,14 +651,14 @@ function ipCmpBlock(s,r){const hd=`<h2 style="margin:0 0 4px">${esc(s)} · ${ipD
  const miss=!c1?`El cierre de caja del ${ipDl(addD(r.f,1))} aún no está guardado.`:"";
  return`<div class="card">${hd}${canCorr()?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px">${IP.cor===s?`<button class="btn" data-a="corok" data-s="${esc(s)}">💾 Guardar correcciones</button><button class="btn s" data-a="corno">Cancelar</button>`:`<button class="btn s" data-a="corgo" data-s="${esc(s)}">✏️ Realizar corrección</button>`}</div>${IP.cor===s?`<p class="sub" style="color:var(--wr)">Cambie cualquier conteo (de la cajera o de la contable) y escriba el motivo en la última columna. Sin motivo no se guarda.</p>`:""}`:""}<p class="sub" style="margin:0 0 8px">Compara lo que contó la auxiliar de caja con lo que contó la contable. ${n?`<b style="color:var(--ok)">${nok} coinciden</b> · <b style="color:var(--bad)">${ndif} difieren</b>`:""}</p>${aviso||miss?`<p class="sub" style="color:var(--wr)">⚠ ${[aviso,miss].filter(Boolean).join(" ")}</p>`:""}<div class="sc"><table class="pm"><tr><th>Producto</th><th class="n">+ Entradas<br>de la cajera</th><th class="n">Inv. inicial<br>aux. caja<br><small>(conteo + entradas)</small></th><th class="n">Inv. inicial<br>aux. contable</th><th class="n">Diferencia<br>inicial</th><th class="n">Inv. final<br>aux. caja</th><th class="n">Inv. final<br>aux. contable</th><th class="n">Diferencia<br>final</th><th>Alerta</th><th>Motivo de corrección</th></tr>${rows||`<tr><td colspan="10" class="sub">Sin inventarios guardados.</td></tr>`}</table></div><p class="sub" style="margin-top:6px">Las entradas que registró la cajera ese día se suman al inventario inicial de la auxiliar de caja antes de compararlo con el de la contable. Use la tolerancia para ignorar diferencias pequeñas.</p></div>`}
 const canCorr=()=>["auxiliar","gerente","dueno"].includes(rol);
-async function corSave(s){const r=IP.D?.days.find(x=>x.s===s&&x.f===IP.f);if(!r||r.none)return;
+async function corSave(s){document.querySelectorAll(".cori").forEach(t=>{IP.cv[t.dataset.k+"|"+t.dataset.i]=t.value});document.querySelectorAll(".corm").forEach(t=>{IP.cm[t.dataset.k]=t.value});const r=IP.D?.days.find(x=>x.s===s&&x.f===IP.f);if(!r||r.none)return;
  const docs=[[r.c0,"caja"],[r.a0,"aux"],[r.c1,"caja"],[r.a1,"aux"]],lbl=["Inv. inicial caja","Inv. inicial contable","Inv. final caja","Inv. final contable"],ch={},err=[];
  ALL.forEach(x=>{const k=x.k;[0,1,2,3].forEach(i=>{const d=docs[i][0];if(!d)return;const key=k+"|"+i;if(!(key in IP.cv))return;const nv=String(IP.cv[key]).trim(),old=d.inv?.[k]?.quedan;
   if(nv===""||isNaN(num(nv)))return;if(ipHas(old)&&num(old)===num(nv))return;if(!ipHas(old)&&nv==="")return;
   const m=(IP.cm[k]||"").trim();if(m.length<3){err.push(prdName(x));return}
   (ch[i]??=[]).push({k,antes:ipHas(old)?String(old):"",despues:String(num(nv)),motivo:m,campo:lbl[i]})})});
  if(err.length)return toast("Falta el motivo de: "+[...new Set(err)].join(", "));
- const idx=Object.keys(ch);if(!idx.length)return toast("No hay cambios para guardar.");
+ const idx=Object.keys(ch);if(!idx.length)return toast("No hay cambios: cambie algún conteo (el número debe ser distinto al que ya está) y escriba el motivo.");
  try{const t=Date.now(),por=who(),f=today();
   for(const i of idx){const[d,col]=docs[+i],inv={...(d.inv||{})};ch[i].forEach(q=>{inv[q.k]={...(inv[q.k]||{}),quedan:q.despues}});
    const corrs=[...(d.corrs||[]),...ch[i].map(q=>({t,por,f,k:q.k,campo:q.campo,antes:q.antes,despues:q.despues,motivo:q.motivo}))];
@@ -1314,6 +1314,7 @@ async function posCierreSave(){const m=x=>{$("pc_msg").textContent=x},c=posCierr
   await logH("guardar",`Guardó el cierre de caja desde la caja registradora · ${SEDE} ${F} · base ${cop(c.base)} · Z ${zTxt(c.z).replace("⚠️ ","")}`,[],{fecha:F});
   ORIGC=JSON.stringify(pickAll(C));POSC=cl(C);PDIA=await posDia(SEDE,F).catch(()=>PDIA);toast("Cierre guardado ✓");posCierreModal();render()}
  catch(e){$("pc_foot").querySelectorAll("button").forEach(b=>b.disabled=false);m("No se pudo guardar: "+(e?.code||e?.message||e))}}
+document.addEventListener("input",e=>{const t=e.target;if(t.classList?.contains("cori")&&IP)IP.cv[t.dataset.k+"|"+t.dataset.i]=t.value;else if(t.classList?.contains("corm")&&IP)IP.cm[t.dataset.k]=t.value});
 document.addEventListener("input",e=>{if(/^pc_(cont|dat|tr)$/.test(e.target.id||""))setTimeout(posCierreLive,0)});
 /* ---------- resumen de ventas: pestañas Ventas · Ventas de productos · Alertas ---------- */
 const sumU=u=>u?Object.values(u).reduce((q,v)=>q+(v||0),0):null;
