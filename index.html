@@ -414,7 +414,7 @@ function topHtml(){const pan=canPanel(),T=TABS();
 /* ---------- productos por día (cantidades; el valor aparece al pasar el mouse) ---------- */
 let PRD={s:null,a:null,b:null,L:false,D:null};
 const PRD_MAX=62;
-async function prdLoad(){const ss=sedesP();PRD.s??=me.sede==="Todas"?(SEDE||ss[0]):me.sede;PRD.b??=today();PRD.a??=PRD.b.slice(0,8)+"01";
+async function prdLoad(){const ss=sedesSel();PRD.s??=me.sede==="Todas"?(SEDE||ss[0]):me.sede;PRD.b??=today();PRD.a??=PRD.b.slice(0,8)+"01";
  if(PRD.a>PRD.b)PRD.a=PRD.b;if(addD(PRD.a,PRD_MAX-1)<PRD.b){PRD.b=addD(PRD.a,PRD_MAX-1);if(PRD.b>today())PRD.b=today()}
  PRD.L=true;PRD.D=null;renderPanel();
  const s0=PRD.s,a0=PRD.a,b0=PRD.b,q=async(c,x,y)=>(await db.collection(c).where("fecha",">=",x).where("fecha","<=",y).get()).docs.map(d=>({id:d.id,...d.data()}));
@@ -431,7 +431,7 @@ async function prdLoad(){const ss=sedesP();PRD.s??=me.sede==="Todas"?(SEDE||ss[0
   cols.push({f,M,src:I.src,baj,v:venta(Cd),c:Cd})}
  PRD.D={cols,P:{...PR}};PRD.L=false;renderPanel()}
 const prdName=x=>MASAS.includes(x)?"Pizza "+x.s.toLowerCase():x.n;
-function prdHtml(){const ss=sedesP(),D=PRD.D;
+function prdHtml(){const ss=sedesSel(),D=PRD.D;
  const ctl=`<div class="card"><h2>📊 Ventas por producto</h2><p class="sub" style="margin:4px 0 10px">Unidades vendidas de cada producto: inventario del día menos el del día siguiente, según el contable (o el de caja si falta). Pase el mouse (o toque) una cantidad para ver su valor en pesos.</p><div class="g">${ss.length>1?`<label class="f"><small>Sede</small><select id="prd_s">${ss.map(x=>`<option ${x===PRD.s?"selected":""}>${x}</option>`).join("")}</select></label>`:`<label class="f"><small>Sede</small><input value="${esc(PRD.s||me.sede)}" disabled></label>`}<label class="f"><small>Desde</small><input type="date" id="prd_a" value="${PRD.a||""}"></label><label class="f"><small>Hasta</small><input type="date" id="prd_b" value="${PRD.b||""}" max="${today()}"></label></div><p style="margin:10px 0 0;display:flex;gap:8px;flex-wrap:wrap"><button class="s sm" data-a="prdm" data-w="0">Este mes</button><button class="s sm" data-a="prdm" data-w="-1">Mes anterior</button><button class="s sm" data-a="prdx">⬇ Descargar Excel</button></p></div>`;
  if(PRD.L||!D)return ctl+`<div class="card"><p class="sub">Cargando…</p></div>`;
  const cols=D.cols,have=cols.filter(c=>c.M);
@@ -1193,7 +1193,7 @@ async function facNewSave(ctx){const v=k=>($("fn_"+k)?.value||"").trim(),m=s=>{$
 /* ===== Caja mayor (administrador, gerente, dueño): saldo acumulado de efectivo y Nequi por sede ===== */
 let CMA={s:null,ss:[],L:true,cfg:{},cj:[],fc:[]};
 const canCma=()=>["auxiliar","administrador","gerente","dueno"].includes(rol);
-async function cmaLoad(){CMA.ss=sedesP();if(!CMA.ss.includes(CMA.s))CMA.s=CMA.ss[0];CMA.L=true;renderPanel();
+async function cmaLoad(){CMA.ss=sedesSel();if(!CMA.ss.includes(CMA.s))CMA.s=CMA.ss[0];CMA.L=true;renderPanel();
  try{const d=await db.doc("config/cajamayor").get();CMA.cfg=d.exists?d.data():{}}catch(e){CMA.cfg={}}
  const c=CMA.cfg[CMA.s];CMA.cj=[];CMA.fc=[];CMA.ep=[];
  if(c?.f){try{const q=await db.collection("caja").where("fecha",">=",c.f).where("fecha","<=",today()).get();CMA.cj=q.docs.map(d=>d.data()).filter(x=>x.sede===CMA.s)}catch(e){}
@@ -1561,7 +1561,7 @@ const ISC={};
 async function isClosed(sede,fecha){const ck=sede+"_"+fecha.slice(0,7)+(BQ[sede]&&fecha<=BQ[sede]?"b":""),cc=ISC[ck];if(cc&&Date.now()-cc.t<45000)return cc.v;const rr=await isClosed0(sede,fecha);ISC[ck]={t:Date.now(),v:rr};return rr}
 async function isClosed0(sede,fecha){await loadBQ();if(BQ[sede]&&fecha<=BQ[sede])return true;try{const d=await db.doc("cierres/"+sede+"_"+ym(fecha)).get();return d.exists&&!!d.data().cerrado}catch(e){return false}}
 async function loadFac(){FM??=ym(today());const a=FM+"-01",b=mEnd(FM);
- try{const q=await db.collection("facturas").where("fecha",">=",a).where("fecha","<=",b).get();FAC=q.docs.map(d=>catFix({id:d.id,...d.data()})).filter(x=>sedesF().includes(x.sede))}catch(e){FAC=[]}
+ try{const q=await db.collection("facturas").where("fecha",">=",a).where("fecha","<=",b).get();FAC=q.docs.map(d=>catFix({id:d.id,...d.data()})).filter(x=>[...sedesF(),...sedesSel().filter(z=>z==="Prueba")].includes(x.sede))}catch(e){FAC=[]}
  try{const q=await db.collection("caja").where("fecha",">=",a).where("fecha","<=",b).get();FCJ=q.docs.map(d=>d.data()).filter(x=>sedesF().includes(x.sede))}catch(e){FCJ=[]}
  try{const d=await db.doc("config/proveedores").get();PV=d.exists?(d.data().l||[]):[]}catch(e){PV=[]}}
 function catCard(){if(!["auxiliar","gerente","dueno","administrador"].includes(rol))return"";
@@ -1571,7 +1571,7 @@ function catCard(){if(!["auxiliar","gerente","dueno","administrador"].includes(r
 async function catAdd(){const n=($("cat_n")?.value||"").trim().replace(/\s+/g," "),m=x=>{$("cat_msg").textContent=x};if(n.length<3)return m("Escriba el nombre de la categoría (mínimo 3 letras).");
  const q=slug(n);if([...CATS,CAT_COMPRA].some(c=>slug(c)===q))return m("Esa categoría ya existe.");
  const nu=[...CATX,n.charAt(0).toUpperCase()+n.slice(1)];try{await db.doc("config/categorias").set({l:nu});CATX=nu;CATS.push(nu[nu.length-1]);OPENS.cats=true;await logH("categoria_gasto",`Agregó la categoría de gastos «${nu[nu.length-1]}»`,[],{});toast("Categoría agregada ✓");renderPanel()}catch(e){m("No se pudo guardar: "+(e?.code||e?.message||e))}}
-function facHtml(){FM??=ym(today());const ss=sedesF(),sd=FF.sede??(ss.length===1?ss[0]:""),provs=[...new Set([...SEDES.map(sedeProv),...PV,...FAC.map(x=>x.proveedor)].filter(Boolean))].sort();
+function facHtml(){FM??=ym(today());const ss=[...sedesF(),...sedesSel().filter(z=>z==="Prueba")],sd=FF.sede??(ss.length===1?ss[0]:""),provs=[...new Set([...SEDES.map(sedeProv),...PV,...FAC.map(x=>x.proveedor)].filter(Boolean))].sort();
  const form=canFac()?`<div class="card"><h2>Nueva factura</h2><p class="sub" style="margin-bottom:10px">Después de guardar no se puede modificar: para corregir use «Corregir» en la lista. Si es mercancía que llegó de otra sede, el proveedor es «Sede Centro», «Sede Solarte» o «Sede Norte».</p><div class="g">
  <label class="f"><small>Sede</small><select id="ff_sede"><option value="">Elegir</option>${ss.map(s=>`<option ${sd===s?"selected":""}>${s}</option>`).join("")}</select></label>
  <label class="f"><small>Fecha</small><input type="date" id="ff_fecha" value="${esc(FF.fecha||today())}" max="${today()}"></label>
@@ -1584,7 +1584,7 @@ function facHtml(){FM??=ym(today());const ss=sedesF(),sd=FF.sede??(ss.length===1
  <label class="f"><small>¿De dónde salió el dinero?</small><select id="ff_origen"><option value="">Elegir</option>${Object.entries(ORG).map(([k,l])=>`<option value="${k}" ${FF.origen===k?"selected":""}>${l}</option>`).join("")}</select></label>
  </div><p><button data-a="facadd" id="facbtn">Guardar factura</button></p></div>`:"";
  const dls=`<datalist id="dlcat">${[...CATS,CAT_COMPRA].map(c=>`<option value="${esc(c)}">`).join("")}</datalist><datalist id="dlprov">${provs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>${socDl()}`;
- const L=FAC.filter(x=>FSF==="Todas"||x.sede===FSF).sort((a,b)=>a.fecha<b.fecha?1:a.fecha>b.fecha?-1:(b.t||0)-(a.t||0)),act=L.filter(x=>!x.anulada),tot=act.reduce((a,x)=>a+num(x.valor),0);
+ const L=FAC.filter(x=>FSF==="Todas"?x.sede!=="Prueba":x.sede===FSF).sort((a,b)=>a.fecha<b.fecha?1:a.fecha>b.fecha?-1:(b.t||0)-(a.t||0)),act=L.filter(x=>!x.anulada),tot=act.reduce((a,x)=>a+num(x.valor),0);
  const byC={};act.forEach(x=>{byC[x.categoria]=(byC[x.categoria]||0)+num(x.valor)});
  const rows=L.map(x=>`<tr${x.anulada?' class="dim"':""}><td>${dm(x.fecha)}</td><td>${esc(x.sede)}</td><td>${catChip(x.categoria)}</td><td>${esc(x.proveedor||"")}</td><td>${esc(x.concepto||"")}${x.empN?` · <b>${esc(x.empN)}</b>`:""}${x.socio?` · <b>socio ${esc(x.socio)}</b>`:""}</td><td class="n"><b>${cop(num(x.valor))}</b></td><td><span class="pill">${ORG[orgOf(x)]}</span></td><td>${esc(x.por||"")}${x.corregido?` <span class="pill">corregida</span>`:""}</td><td>${x.anulada?`<span class="pill">Anulada</span>`:canFac()?`<button class="s sm" data-a="facedit" data-id="${esc(x.id)}">Corregir</button>`:""}</td></tr>`).join("");
  const cq={};FCJ.forEach(c=>{if(FSF!=="Todas"&&c.sede!==FSF)return;cq[c.sede+"_"+c.fecha]={s:c.sede,f:c.fecha,cj:num(c.fa),ct:0}});
@@ -1648,7 +1648,7 @@ const comPend=c=>{const o={};(c.lineas||[]).forEach(l=>{const k=l.k||l.n;o[k]??=
 const comDeuda=c=>comPend(c).reduce((a,x)=>a+x.c*x.p,0);
 const comItems=()=>[...ALL.map(x=>({k:x.k,n:prdName(x),cod:"",prov:""})),...COM.CP.map(x=>({k:"",n:x.n,cod:x.cod||"",prov:x.prov||""}))];
 const comFind=q=>{const s=slug(q);return comItems().find(x=>slug(x.n)===s||(x.cod&&slug(x.cod)===s))};
-async function comLoad(){COM.ss=sedesP();if(!COM.ss.includes(COM.s))COM.s=COM.ss[0];COM.m??=ym(today());COM.L=true;comRender();
+async function comLoad(){COM.ss=sedesSel();if(!COM.ss.includes(COM.s))COM.s=COM.ss[0];COM.m??=ym(today());COM.L=true;comRender();
  const a=COM.m+"-01",b=mEnd(COM.m),mp={},cj=rol==="cajero";
  try{const q=cj?db.collection("compras").where("sede","==",COM.s).where("fecha","==",today()):db.collection("compras").where("fecha",">=",a).where("fecha","<=",b);(await q.get()).docs.forEach(d=>mp[d.id]={id:d.id,...d.data()})}catch(e){toast("No se pudieron cargar las compras: "+(e?.code||e?.message||e))}
  if(!cj)try{(await db.collection("compras").where("credito","==",true).where("pagado","==",false).get()).docs.forEach(d=>mp[d.id]={id:d.id,...d.data()})}catch(e){}
