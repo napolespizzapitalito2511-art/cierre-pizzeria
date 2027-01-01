@@ -264,7 +264,7 @@ let PRB=false;
 /* Lo nuevo (pedidos por mesa, cómo se vende, día de trabajo hasta las 5 a. m.) solo funciona en la sede Prueba. Para abrirlo a todas las sedes se cambia aquí. */
 const BETA=()=>PRB;
 const PCOL=["caja","aux","ventas","movimientos","facturas","compras","empmov","correcciones","solicitudes","historial","recordatorios","cierres","cuentas","rondas","mesas","clientes"],
- PDOC=["config/productos","config/posprod","config/categorias","config/empleados","config/especiales","config/proveedores","config/ultprecio","config/frecuentes","config/pcompra","config/cproductos","config/ajustes","config/socios","config/alvuelo","config/sabores","precios/lista"],
+ PDOC=["config/productos","config/posprod","config/categorias","config/empleados","config/especiales","config/proveedores","config/ultprecio","config/frecuentes","config/pcompra","config/cproductos","config/ajustes","config/socios","config/alvuelo","config/sabores","precios/lista","precios/historia"],
  prbP=p=>PRB&&PDOC.includes(p)?p.replace("/","/prueba_"):p;
 const qsn=(s,c)=>({docs:s.docs.map(d=>({id:d.id,data:()=>d.data()})).filter(d=>!PCOL.includes(c)||(d.data().sede==="Prueba")===PRB)});
 const db={
@@ -326,12 +326,34 @@ function applyProd(){FRQL=(CFGP.extra||[]).filter(e=>e&&e.k&&e.area&&!BASEP.some
  all.sort((a,b)=>ix(a.k)-ix(b.k));PROD.length=0;PROD.push(...all);ALL.length=0;ALL.push(...MASAS,...PROD)}
 const catHue=c=>{let h=0;for(const ch of String(c||""))h=(h*31+ch.charCodeAt(0))%360;return h},catChip=c=>`<span class="chip" style="--h:${catHue(c)}">${esc(c||"–")}</span>`;
 let CATX=[];
+/* Precios en vivo: si el dueño cambia precios, las cajas abiertas los toman solas, sin recargar. */
+let PXK="",PXU=[];
+function pxLive(){const k=PRB+"|"+(me?.usuario||"");if(PXK===k&&PXU.length)return;PXU.forEach(u=>{try{u()}catch(e){}});PXU=[];PXK=k;
+ const on=(p,f)=>{try{PXU.push(db.doc(p).onSnapshot(x=>{if(x.exists&&PXK===k)f(x.data())},()=>{}))}catch(e){}},J=JSON.stringify;
+ on("precios/historia",d=>{if(J(d.l||[])===J(HISTP))return;HISTP=d.l||[];pxRef()});
+ on("config/especiales",d=>{if(J(d.l||[])!==J(ESPC))ESPC=d.l||[]});
+ on("config/posprod",d=>{if(!POSCFG||J(d.items||[])===J(POSCFG.items||[]))return;POSCFG={items:[],...d};if(V!=="ppr")PP=null;pxRef(1)})}
+function pxRef(av){if(!PS||PS.done||!document.getElementById("pos")||$("modal")?.innerHTML.trim())return;posSync();posAuto();render();posLive();if(av)toast("Precios de la caja actualizados.")}
 async function loadCfg(){const g=async p=>{try{return await db.doc(p).get()}catch(e){return null}};const[a,b,c,em,fq]=await Promise.all([g("config/productos"),g("config/posprod"),g("config/categorias"),g("config/empleados"),g("config/frecuentes")]);if(fq?.exists)FRQ=fq.data().l||[];
+ pxLive();await histLoad();
  if(em)EMPL=em.exists?(em.data().l||[]):EMPL;
  if(a?.exists){CFGP={extra:[],orden:[],...a.data()};applyProd()}
  if(b?.exists)POSCFG={items:[],...b.data()}
  if(c){CATX=c.exists?(c.data().l||[]):[];CATX.forEach(x=>{if(!CATS.includes(x))CATS.push(x)})}}
-const DEFP={postobon_litro:8000,postobon_mini:0},P=k=>PR[k]??DEFP[k]??fake(k),nameOf=k=>ALL.find(x=>x.k===k)?.n||k;
+/* ---------- precios con fecha ----------
+   precios/lista y config/posprod guardan el precio MÁS NUEVO. precios/historia guarda, por cada cambio, desde qué día rige (d) y cuánto valía antes:
+   o = inventario, c = caja registradora, e = ajustes de precios especiales. Así los días anteriores conservan su precio. */
+let HISTP=[];
+const prAt=(t,k,f,cur)=>{let b=null;if(f)for(const h of HISTP)if(h.d>f&&h[t]&&h[t][k]!==undefined&&(!b||h.d<b.d))b=h;return b?b[t][k]:cur};
+async function histLoad(must){try{const d=await db.doc("precios/historia").get();HISTP=d.exists?(d.data().l||[]):[]}catch(e){if(must)throw e}}
+/* Anota lo que valía antes del día d. Si ese día (o después) ya había otro cambio, manda el nuevo y se conserva el precio original. */
+async function histAdd(d,ch){await histLoad(true);const L=cl(HISTP)||[],old={};
+ for(const t of["o","c","e"])for(const k in ch[t]||{}){(old[t]??={})[k]=prAt(t,k,addD(d,-1),ch[t][k]);L.forEach(h=>{if(h.d>=d&&h[t])delete h[t][k]})}
+ if(!Object.keys(old).length)return;let n=L.find(h=>h.d===d);if(!n)L.push(n={d});for(const t in old)n[t]={...(n[t]||{}),...old[t]};
+ const l=L.filter(h=>["o","c","e"].some(t=>h[t]&&Object.keys(h[t]).length)).sort((a,b)=>a.d<b.d?-1:1);await db.doc("precios/historia").set({l,por:who(),t:Date.now()});HISTP=l}
+/* Cambia un precio del inventario desde hoy (los días anteriores quedan igual) */
+async function prSet(k,n,d=today()){const g=await db.doc("precios/lista").get();PR=g.exists?(g.data().p||{}):PR;const o=P(k);if(o!==n||PR[k]===undefined)await histAdd(d,{o:{[k]:o}});PR[k]=n;await db.doc("precios/lista").set({p:PR})}
+const DEFP={postobon_litro:8000,postobon_mini:0},P=(k,f)=>{const c=PR[k]??DEFP[k]??fake(k);return f?prAt("o",k,f,c):c},nameOf=k=>ALL.find(x=>x.k===k)?.n||k;
 const blankC=()=>({base:"",ef:"",dat:"",fa:"",tr:"",caja:"",notas:"",esp:{},inv:{},cuts:[],desc:[],cons:[],cort:[],lk:{},por:{}});
 const canC=()=>["cajero","gerente","dueno"].includes(rol),canA=()=>["auxiliar","gerente","dueno"].includes(rol),seeA=()=>rol!=="cajero",canDate=()=>["gerente","dueno","socio"].includes(rol);
 const strict=()=>rol==="cajero"||rol==="auxiliar";
@@ -387,8 +409,8 @@ function cons(k){const p=prev.inv?.[k]?.quedan,q=iv(k,"quedan");if(p===undefined
 const sgn=v=>(v<0?"−":"+")+cop(Math.abs(v)),espTot=c=>Object.values(c?.esp||{}).reduce((a,x)=>a+num(x.c)*num(x.d),0),espCnt=c=>Object.values(c?.esp||{}).reduce((a,x)=>a+num(x.c),0);
 function calc(Cd,Ad,PAd){let b=0,any=false,pv=0;const r={},cs=(f,k)=>(Cd.cuts||[]).filter(c=>c[f]===k).reduce((a,c)=>a+num(c.cant),0),sm=l=>(Cd[l]||[]).reduce((a,x)=>a+num(x.valor),0);
  ALL.forEach(x=>{const k=x.k,a=Ad.inv?.[k]||{},p=PAd.inv?.[k]?.quedan;let u=null;
-  if(p!==undefined&&a.quedan!==undefined&&a.quedan!==""){const m=mv(Cd.sede||SEDE,Cd.fecha||F,k),base=num(p)+num(a.entradas)+m.e-num(a.salidas)-m.s-num(a.bajas)-m.b-num(a.quedan);u=MASAS.includes(x)?base+cs("a",k)-cs("de",k):base;if(k==="familiar"){const pu=(num(PAd.inv?.[k]?.porciones)-num(a.porciones)-num(a.bajasp)-m.bp)/8;u+=pu;pv+=pu*P(k)}any=true}
-  r[k]=u;if(u!==null)b+=Math.max(u,0)*P(k)});const d=sm("desc")+sm("cons")+sm("cort"),e=espTot(Cd),h=num(Cd.hel);return{r,b,d,e,h,pv,n:b+e+h-d,any}}
+  if(p!==undefined&&a.quedan!==undefined&&a.quedan!==""){const m=mv(Cd.sede||SEDE,Cd.fecha||F,k),base=num(p)+num(a.entradas)+m.e-num(a.salidas)-m.s-num(a.bajas)-m.b-num(a.quedan);u=MASAS.includes(x)?base+cs("a",k)-cs("de",k):base;if(k==="familiar"){const pu=(num(PAd.inv?.[k]?.porciones)-num(a.porciones)-num(a.bajasp)-m.bp)/8;u+=pu;pv+=pu*P(k,Cd.fecha||F)}any=true}
+  r[k]=u;if(u!==null)b+=Math.max(u,0)*P(k,Cd.fecha||F)});const d=sm("desc")+sm("cons")+sm("cort"),e=espTot(Cd),h=num(Cd.hel);return{r,b,d,e,h,pv,n:b+e+h-d,any}}
 /* dinero esperado: usa el inventario contable si existe; si no, el de la auxiliar de caja. Con los dos, también compara. */
 const hasQ=d=>!!d&&!d.imp&&Object.values(d.inv||{}).some(v=>v&&v.quedan!==undefined&&v.quedan!==null&&v.quedan!=="");
 /* Se usa el PRIMER inventario que haya en cada fecha: el de la auxiliar contable si existe; si no, el de caja (pueden mezclarse). */
@@ -431,12 +453,13 @@ function listHtml(l,s){const f=LISTS[l],d=!ed(s);
  return (C[l].length?"":`<p class="sub">Sin registros.</p>`)+C[l].map((r,i)=>`<div class="it"><div class="g">${f.map(x=>fld(`C.${l}.${i}.${x}`,LBL[x],r[x],d,x==="valor"?MN:x==="nombre"?'type="text" list="dlper" autocomplete="off"':'type="text"')).join("")}</div>${d?"":`<button class="s sm" style="margin-top:8px" data-del="${l}.${i}">Quitar</button>`}</div>`).join("")+(d?"":`<button class="s" data-add="${l}">+ Agregar</button>`)}
 
 /* ---------- precios especiales ---------- */
+const espDif=(x,f)=>prAt("e",x.k,f,x.dif);
 function espUnits(k){const v=cons(k);return v==="–"?null:v}
 function espInline(dis){if(!ESPC.length)return"";
- return`<h3 style="margin:14px 0 4px">Precios especiales vendidos</h3><p class="sub" style="margin:0 0 8px">Según la Z: escriba cuántos vendió de cada uno. Si no vendió ninguno, déjelo vacío.</p><div class="g">${ESPC.map(x=>`<label class="f"><small>${esc(x.n)} · ${sgn(x.dif)} c/u</small><input inputmode="numeric" data-esp="${esc(x.k)}" value="${esc(C.esp?.[x.k]?.c??"")}" ${dis?"disabled":""} placeholder="0"></label>`).join("")}</div><p class="sub" id="espw" style="margin:8px 0 0"></p>`}
+ return`<h3 style="margin:14px 0 4px">Precios especiales vendidos</h3><p class="sub" style="margin:0 0 8px">Según la Z: escriba cuántos vendió de cada uno. Si no vendió ninguno, déjelo vacío.</p><div class="g">${ESPC.map(x=>`<label class="f"><small>${esc(x.n)} · ${sgn(espDif(x,F))} c/u</small><input inputmode="numeric" data-esp="${esc(x.k)}" value="${esc(C.esp?.[x.k]?.c??"")}" ${dis?"disabled":""} placeholder="0"></label>`).join("")}</div><p class="sub" id="espw" style="margin:8px 0 0"></p>`}
 function espCheck(){const w=$("espw");if(!w)return;let m=[];ESPC.forEach(x=>{const c=num(C.esp?.[x.k]?.c);if(c>0){const u=espUnits(x.base);if(u!==null&&c>u)m.push(`${x.n}: marcó ${c} pero de «${nameOf(x.base)}» solo se vendieron ${u}.`)}});w.textContent=m.join(" ");w.className="sub"+(m.length?" w":"")}
 function espBad(){for(const x of ESPC){const c=num(C.esp?.[x.k]?.c);if(c>0){const u=espUnits(x.base);if(u!==null&&c>u)return x}}return null}
-function espSet(k,v){const x=ESPC.find(z=>z.k===k);if(!x)return;const c=Math.max(0,Math.floor(num(v)));C.esp??={};if(c>0)C.esp[k]={c,d:num(x.dif),n:x.n,b:x.base};else delete C.esp[k]}
+function espSet(k,v){const x=ESPC.find(z=>z.k===k);if(!x)return;const c=Math.max(0,Math.floor(num(v)));C.esp??={};if(c>0)C.esp[k]={c,d:num(espDif(x,F)),n:x.n,b:x.base};else delete C.esp[k]}
 function espCfg(){if(!["gerente","dueno"].includes(rol))return"";
  return sec("espc","Productos con precio especial",`<p class="sub" style="margin:0 0 10px">Cada producto especial se cobra a otro precio: la diferencia sobre el producto base puede ser de más (+) o de menos (−). La cajera solo anota cuántos vendió; el sistema suma o resta el ajuste al dinero que debe haber.</p>
  <div class="sc"><table><tr><th>Nombre</th><th>Producto base</th><th>Ajuste</th><th></th></tr>${ESPC.map((x,i)=>`<tr><td>${esc(x.n)}</td><td>${esc(nameOf(x.base))}</td><td class="n">${sgn(x.dif)}</td><td><button class="s sm" data-a="espdel" data-i="${i}">Quitar</button></td></tr>`).join("")||`<tr><td colspan="4" class="sub">Aún no hay productos especiales.</td></tr>`}</table></div>
@@ -444,7 +467,7 @@ function espCfg(){if(!["gerente","dueno"].includes(rol))return"";
 async function espSave(){await db.doc("config/especiales").set({l:ESPC,por:who(),t:Date.now()})}
 function priceCard(){const dir=["gerente","dueno"].includes(rol),req=["auxiliar","administrador"].includes(rol);
  const rows=REQ.map(r=>`<tr><td>${esc(nameOf(r.k))}</td><td class="n">${cop(r.actual)}</td><td class="n">${cop(r.nuevo)}</td><td>${esc(r.por)}</td><td><span class="pill ${r.estado==="pendiente"?"pe":r.estado==="aprobada"?"ok":""}">${r.estado}</span></td><td>${dir&&r.estado==="pendiente"?`<button class="s sm" data-a="ok" data-id="${r.id}">Aprobar</button> <button class="s sm" data-a="no" data-id="${r.id}">Rechazar</button>`:""}</td></tr>`).join("");
- return sec("precios","Precios de productos",`<p class="sub" style="margin:0 0 10px">${dir?"Usted puede cambiar precios y aprobar solicitudes.":req?"Para cambiar un precio debe solicitar la aprobación del gerente.":"Solo lectura."}</p>
+ return sec("precios","Precios de productos",`<p class="sub" style="margin:0 0 10px">${dir?"Usted puede cambiar precios y aprobar solicitudes. El precio nuevo rige desde hoy; los días anteriores no cambian.":req?"Para cambiar un precio debe solicitar la aprobación del gerente.":"Solo lectura."}</p>
  ${dir||req?`<div class="g"><label class="f"><small>Producto · precio actual al elegirlo</small><select id="pk">${ALL.map(x=>`<option value="${x.k}">${x.n}</option>`).join("")}</select></label><label class="f"><small>Nuevo precio (0 permitido)</small><input id="pn" inputmode="numeric" value="${P(ALL[0].k)}"></label></div><p><button data-a="${dir?"pset":"preq"}">${dir?"Cambiar precio":"Solicitar cambio"}</button></p>`:""}
  <h3 style="margin:8px 0">Solicitudes de cambio</h3><div class="sc"><table><tr><th>Producto</th><th>Actual</th><th>Nuevo</th><th>Solicitó</th><th>Estado</th><th></th></tr>${rows}</table></div>`,false)+espCfg()}
 function derived(){
@@ -471,7 +494,7 @@ function derived(){
   [["C",C],["A",A]].forEach(([sc,o])=>{const e=$("rz"+sc+"-"+k);if(e){const d=o.inv?.[k]||{};e.hidden=!(num(d.bajas)>0||num(d.bajasp)>0)}})});
  if(M){ALL.forEach(x=>{const k=x.k,q=iv(k,"quedan"),a=A.inv[k]?.quedan??"",u=M.r[k];
   set("fx-"+k,a===""||q===""?"–":num(a)-num(q),a!==""&&q!==""&&num(a)!==num(q));
-  set("ac-"+k,u==null?"–":rd(u));set("av-"+k,u==null?"–":cop(u*P(k)))});
+  set("ac-"+k,u==null?"–":rd(u));set("av-"+k,u==null?"–":cop(u*P(k,M.f)))});
   set("am",M.any?`${cop(M.b)} − ${cop(M.d)} = ${cop(M.n)}`:"–")}
 }
 
@@ -513,19 +536,19 @@ function prdHtml(){const ss=sedesSel(),D=PRD.D;
  if(PRD.L||!D)return ctl+`<div class="card"><p class="sub">Cargando…</p></div>`;
  const cols=D.cols,have=cols.filter(c=>c.M);
  if(!have.length)return ctl+`<div class="card"><p class="sub">No hay inventarios guardados en este período para ${esc(PRD.s)}.</p></div>`;
- const pr=k=>D.P[k]??DEFP[k]??fake(k),SEC=[["Pizzas",x=>MASAS.includes(x)],["Comidas",x=>catOf(x.k)==="Cocina"],["Bebidas",x=>catOf(x.k)==="Bebidas"]];
+ const pr=P,fz=PRD.b,SEC=[["Pizzas",x=>MASAS.includes(x)],["Comidas",x=>catOf(x.k)==="Cocina"],["Bebidas",x=>catOf(x.k)==="Bebidas"]];
  const tdD=c=>`<th class="n" title="${DN[dow(c.f)]} ${dm(c.f)}">${+c.f.slice(8)}<br><small>${DN[dow(c.f)]}</small></th>`;
  let body="";
  SEC.forEach(([sn,fn])=>{const items=ALL.filter(x=>fn(x)&&have.some(c=>c.M.r[x.k]!=null));if(!items.length)return;
   body+=`<tr class="sec"><td colspan="${cols.length+3}">${sn}</td></tr>`;
-  items.forEach(x=>{let tu=0;const cells=cols.map(c=>{const u=c.M?.r[x.k];if(u==null)return`<td class="n"></td>`;tu+=u;const v=u*pr(x.k);
+  items.forEach(x=>{let tu=0,tv=0;const cells=cols.map(c=>{const u=c.M?.r[x.k];if(u==null)return`<td class="n"></td>`;tu+=u;const v=u*pr(x.k,c.f);tv+=v;
     return u?`<td class="n" data-tt="${ttj(prdName(x)+" · "+dm(c.f),[{c:"var(--ac)",n:"Cantidad",v:String(rd(u))},{c:"var(--ac)",n:"Valor",v:cop(v)}])}">${rd(u)}</td>`:`<td class="n sub">–</td>`}).join("");
-   body+=`<tr><td>${esc(prdName(x))}</td><td class="n">${cop(pr(x.k))}</td>${cells}<td class="n" data-tt="${ttj(prdName(x)+" · total",[{c:"var(--ac)",n:"Cantidad",v:String(rd(tu))},{c:"var(--ac)",n:"Valor",v:cop(tu*pr(x.k))}])}"><b>${rd(tu)}</b></td></tr>`})});
- const sumV=(c,fn)=>c.M?ALL.filter(fn).reduce((a,x)=>a+(c.M.r[x.k]||0)*pr(x.k),0):null,fc=x=>catOf(x.k)!=="Bebidas",fb=x=>catOf(x.k)==="Bebidas";
+   body+=`<tr><td>${esc(prdName(x))}</td><td class="n">${cop(pr(x.k,fz))}</td>${cells}<td class="n" data-tt="${ttj(prdName(x)+" · total",[{c:"var(--ac)",n:"Cantidad",v:String(rd(tu))},{c:"var(--ac)",n:"Valor",v:cop(tv)}])}"><b>${rd(tu)}</b></td></tr>`})});
+ const sumV=(c,fn)=>c.M?ALL.filter(fn).reduce((a,x)=>a+(c.M.r[x.k]||0)*pr(x.k,c.f),0):null,fc=x=>catOf(x.k)!=="Bebidas",fb=x=>catOf(x.k)==="Bebidas";
  const rowV=(l,f,o={})=>{let t=0;const cells=cols.map(c=>{const v=f(c);if(v===null||v===undefined)return`<td class="n"></td>`;t+=v;return`<td class="n">${cop(v)}</td>`}).join("");return`<tr class="rt"><td>${l}</td><td></td>${cells}<td class="n">${cop(t)}</td></tr>`};
  const foot=rowV("TOTAL COMIDAS",c=>sumV(c,fc))+rowV("TOTAL BEBIDAS",c=>sumV(c,fb))+rowV("Ajustes (precios especiales)",c=>c.M?c.M.e:null)+rowV("− Descuentos, consumos y cortesías",c=>c.M?-c.M.d:null)+rowV("= DINERO QUE DEBE HABER",c=>c.M?c.M.n:null)+rowV("VENTA REGISTRADA",c=>c.c?c.v:null)
   +`<tr><td>Inventario usado</td><td></td>${cols.map(c=>`<td class="n sub">${c.src==="contable"?"Cont.":c.src==="caja"?"Caja":""}</td>`).join("")}<td></td></tr>`;
- return ctl+`<div class="card"><div class="sc"><table class="pm"><tr><th>Producto</th><th class="n">Precio</th>${cols.map(tdD).join("")}<th class="n">Total</th></tr>${body}${foot}</table></div><p class="sub" style="margin-top:8px">El valor usa el precio actual de cada producto. «Cont.» = inventario de la auxiliar contable; «Caja» = el de la auxiliar de caja (cuando falta el contable).</p></div>`}
+ return ctl+`<div class="card"><div class="sc"><table class="pm"><tr><th>Producto</th><th class="n">Precio</th>${cols.map(tdD).join("")}<th class="n">Total</th></tr>${body}${foot}</table></div><p class="sub" style="margin-top:8px">El valor de cada día usa el precio que regía ese día; la columna «Precio» muestra el del último día. «Cont.» = inventario de la auxiliar contable; «Caja» = el de la auxiliar de caja (cuando falta el contable).</p></div>`}
 
 /* Excel con el formato del INVENTARIO de la pizzería (valores en pesos por producto y día) */
 const XFI={
@@ -533,27 +556,27 @@ const XFI={
  bebidas:[["Gaseosa 350 ml",["coca_cola_350"]],["Gaseosa 400 ml",["postobon_400ml","coca_cola_400"]],["Gaseosa 1.5 ml",["postobon_1_5","coca_cola_1_5lt"]],["Gaseosa 2.5 ml",["postobon_2_5"]],["LITRO",["postobon_litro","coca_cola_1lt"]],["Gaseosa 3 ml",["postobon_3lt","coca_cola_3lt"]],["Postobón mini",["postobon_mini"]],["Coca-Cola mini (combo)",["combo_coca_cola_mini"]],["Coca-Cola lata",["coca_cola_lata"]],["Aguila",["aguila"]],["GATORADE",["gatorade"]],["Club Colombia",["club_colombia"]],["Coronita",["coronita"]],["HIT GRANDE",["hit_litro_caja"]]]};
 function prdSheet(wb,m,cols,P_){
  const MNm=MESES[+m.slice(5)-1].toUpperCase(),ws=wb.addWorksheet(MNm,{views:[{state:"frozen",xSplit:3,ySplit:1}]}),n=cols.length,c0=4,cT=c0+n,CL=i=>ws.getColumn(i).letter;
- const ACC='_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',BL={argb:"FFB4C7E7"},bd={top:LINE,left:LINE,bottom:LINE,right:LINE},pr=k=>P_[k]??DEFP[k]??fake(k);
+ const ACC='_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',BL={argb:"FFB4C7E7"},bd={top:LINE,left:LINE,bottom:LINE,right:LINE},pr=P,fz=cols[n-1]?.f;
  ws.getColumn(1).width=30;ws.getColumn(2).width=3;ws.getColumn(3).width=13;for(let i=0;i<n;i++)ws.getColumn(c0+i).width=12.5;ws.getColumn(cT).width=15;
  const h=ws.getRow(1);cols.forEach((c,i)=>{const x=h.getCell(c0+i);x.value=+c.f.slice(8);x.fill={type:"pattern",pattern:"solid",fgColor:BL};x.alignment={horizontal:"center"};x.font={bold:true};x.border=bd});
  {const x=h.getCell(cT);x.value="TOTAL";x.fill={type:"pattern",pattern:"solid",fgColor:BL};x.alignment={horizontal:"center"};x.font={bold:true};x.border=bd}
- const val=(c,k)=>{if(!c.M)return null;if(k==="#porcion")return c.M.pv||0;const u=(c.M.r[k]||0)+(c.baj[k]||0);return k==="familiar"?u*pr(k)-(c.M.pv||0):u*pr(k)};
+ const val=(c,k)=>{if(!c.M)return null;if(k==="#porcion")return c.M.pv||0;const u=(c.M.r[k]||0)+(c.baj[k]||0);return k==="familiar"?u*pr(k,c.f)-(c.M.pv||0):u*pr(k,c.f)};
  let r=2;const R={};
- const dataRow=(label,keys,mode)=>{const row=ws.getRow(r),price=keys[0]==="#porcion"?pr("familiar")/8:pr(keys[0]);
+ const dataRow=(label,keys,mode)=>{const row=ws.getRow(r),price=keys[0]==="#porcion"?pr("familiar",fz)/8:pr(keys[0],fz);
   row.getCell(1).value=label;row.getCell(1).border=bd;row.getCell(3).value=price;row.getCell(3).numFmt=ACC;row.getCell(3).border=bd;let tot=0;
-  cols.forEach((c,i)=>{let v=null;if(c.M){v=0;keys.forEach(k=>{if(mode==="baja"){if(k!=="#porcion")v+=(c.baj[k]||0)*pr(k)}else v+=val(c,k)})}
+  cols.forEach((c,i)=>{let v=null;if(c.M){v=0;keys.forEach(k=>{if(mode==="baja"){if(k!=="#porcion")v+=(c.baj[k]||0)*pr(k,c.f)}else v+=val(c,k)})}
    const x=row.getCell(c0+i);x.border=bd;x.numFmt=ACC;if(v!==null){x.value=v;tot+=v}});
   const t=row.getCell(cT);t.value={formula:`SUM(${CL(c0)}${r}:${CL(cT-1)}${r})`,result:tot};t.numFmt=ACC;t.border=bd;t.font={bold:true};r++;return r-1};
  const totRow=(label,r1,r2,rows,fn)=>{const row=ws.getRow(r);ws.mergeCells(r,1,r,3);const a=row.getCell(1);a.value=label;a.font={bold:true};a.alignment={horizontal:"center"};a.border=bd;let tt=0;
   for(let i=0;i<=n;i++){const col=c0+i,x=row.getCell(col);x.numFmt=ACC;x.font={bold:true};x.border=bd;let res=0;
    if(i<n){const c=cols[i];res=c.M?fn(c):0;if(c.M)x.value={formula:rows?rows(CL(col)):`SUM(${CL(col)}${r1}:${CL(col)}${r2})`,result:res};tt+=res}else x.value={formula:`SUM(${CL(c0)}${r}:${CL(cT-1)}${r})`,result:tt}}
   r++;return r-1};
- const sumKeys=(c,list,g)=>list.reduce((a,[,ks])=>a+ks.reduce((b,k)=>b+(g==="b"?(k==="#porcion"?0:(c.baj[k]||0)*pr(k)):val(c,k)),0),0);
+ const sumKeys=(c,list,g)=>list.reduce((a,[,ks])=>a+ks.reduce((b,k)=>b+(g==="b"?(k==="#porcion"?0:(c.baj[k]||0)*pr(k,c.f)):val(c,k)),0),0);
  // comidas
  const f1=r;XFI.comidas.forEach(([l,ks])=>dataRow(l,ks,"v"));
  const known=new Set([...XFI.comidas,...XFI.bebidas].flatMap(([,ks])=>ks)),others=ALL.filter(x=>!known.has(x.k)).map(x=>x.k);
- let rO=null;if(others.some(k=>cols.some(c=>c.M&&(c.M.r[k]||0)*pr(k)!==0))){rO=dataRow("Otros insumos con precio",others,"v")}
- const insumos=c=>others.reduce((a,k)=>a+(c.M.r[k]||0)*pr(k),0);
+ let rO=null;if(others.some(k=>cols.some(c=>c.M&&(c.M.r[k]||0)*pr(k,c.f)!==0))){rO=dataRow("Otros insumos con precio",others,"v")}
+ const insumos=c=>others.reduce((a,k)=>a+(c.M.r[k]||0)*pr(k,c.f),0);
  const f2=r-1;R.com=totRow("TOTAL INGRESO COMIDAS",f1,f2,null,c=>sumKeys(c,XFI.comidas,"v")+(rO?insumos(c):0));
  r+=2;const b1=r;XFI.bebidas.forEach(([l,ks])=>dataRow(l,ks,"v"));const b2=r-1;R.beb=totRow("TOTAL INGRESO BEBIDAS",b1,b2,null,c=>sumKeys(c,XFI.bebidas,"v"));
  r+=2;ws.getRow(r).getCell(1).value="BAJAS";ws.getRow(r).getCell(1).font={bold:true,color:{argb:RED}};r++;
@@ -641,7 +664,33 @@ const srcSel=(id,v,used)=>`<select id="${id}" style="font-size:11px;padding:2px;
 
 /* ===== Panel: Productos de la caja registradora (aux. contable, gerente, dueño) ===== */
 let PP=null;
-function pprInit(){const base=posCat().map(x=>({id:x.id,cod:x.cod||"",n:x.n,p:x.p,cat:x.cat||"",img:x.img||"",inv:(x.inv||[]).map(a=>({k:a.k,q:a.q})),...(x.grupo?{grupo:[...x.grupo]}:{}),on:true}));
+/* ---------- Carta nueva lista para cargar (enero de 2027) ----------
+   Inventario: la familiar vale 8 porciones (8 × $13.000 = $104.000) y «Familiar completa» la baja a $85.000 (ajuste −$19.000). */
+const CARTA={r:{porcion:13000,personal:26000,junior:44000,mediana:65000,familiar:85000,copa_tentacion:16000,copa_fantasia:18000,banana_split:18000,canasta_de_helado:19000,helado_payaso:11000,helado_gusano:14000,cono_1_bola:7000,cono_2_bolas:13000,ensalada_de_frutas:17000,ensalada_de_frutas_especial:21000,malteada:18000,limonada_de_coco:14000,limonada_cerezada:14000,aguila:6000,coronita:6000,club_colombia:7000,cerveza_club_colombia_coronita:6000},
+ i:{familiar:104000,mediana:65000,junior:44000,personal:26000,aguila:6000,coronita:6000,club_colombia:7000},famEsp:-19000};
+let CAR=null;
+const carP=id=>CARTA.r[id]??CARTA.r[(String(id).match(/^pizza_(porcion|personal|junior|mediana|familiar)_/)||[])[1]];
+const carFam=x=>x.base==="familiar"&&norm(x.n).includes("familiar");
+function carDif(it,p,es){const c=(it||[]).filter(x=>carP(x.id)!==undefined&&num(x.p)!==carP(x.id)).map(x=>({id:x.id,n:x.n,a:num(x.p),d:carP(x.id),s:/^pizza_/.test(x.id)})),
+ o=Object.keys(CARTA.i).filter(k=>(p[k]??P(k))!==CARTA.i[k]).map(k=>({id:k,n:nameOf(k),a:p[k]??P(k),d:CARTA.i[k]})),e=(es||[]).filter(x=>carFam(x)&&num(x.dif)!==CARTA.famEsp).map(x=>({id:x.k,n:x.n,a:num(x.dif),d:CARTA.famEsp}));return{c,o,e,t:c.length+o.length+e.length}}
+async function carRead(){const g=async q=>{const d=await db.doc(q).get();return d.exists?d.data():null},[pp,pl,es]=await Promise.all([g("config/posprod"),g("precios/lista"),g("config/especiales")]);return{pp,p:pl?.p||{},es:es?.l||[]}}
+async function carLoad(){if(!["gerente","dueno"].includes(rol))return;try{const x=await carRead();CAR=x.pp?carDif(x.pp.items,x.p,x.es):null}catch(e){CAR=null}if(V==="ppr")renderPanel()}
+function carHtml(){if(!["gerente","dueno"].includes(rol)||!CAR?.t)return"";const T=(t,L,f=cop)=>L.length?`<h3 style="margin:12px 0 4px">${t}</h3><div class="sc"><table><tr><th>Producto</th><th class="n">Hoy</th><th class="n">Nuevo</th></tr>${L.map(x=>`<tr><td>${esc(x.n)}</td><td class="n">${f(x.a)}</td><td class="n"><b>${f(x.d)}</b></td></tr>`).join("")}</table></div>`:"",sb=CAR.c.filter(x=>x.s).length;
+ return`<div class="card" id="carta"><h2>📋 Carta nueva lista para cargar</h2><p class="sub">Los precios nuevos rigen desde el día que usted elija. Los días anteriores quedan con el precio de antes.</p><details><summary style="cursor:pointer;padding:6px 0"><b>Ver los cambios (${CAR.t})</b></summary>${T("Caja registradora",CAR.c.filter(x=>!x.s))}${sb?`<p class="sub">También cambian los ${sb} sabores de pizza, con el precio de su tamaño.</p>`:""}${T("Inventario",CAR.o)}${T("Ajustes de precios especiales",CAR.e,sgn)}</details>
+ <div class="g" style="margin-top:10px"><label class="f"><small>Rige desde</small><input type="date" id="car_d" value="${today()}" min="${today()}" max="${addD(today(),30)}"></label></div><p style="margin:10px 0 0"><button data-a="cargo" id="car_b">Cargar los precios nuevos</button></p></div>`}
+async function carGo(){const d=$("car_d")?.value,b=$("car_b");if(!["gerente","dueno"].includes(rol))return;if(!/^\d{4}-\d\d-\d\d$/.test(d||"")||d<today())return toast("Elija una fecha desde hoy en adelante.");
+ if(!confirm("¿Cargar los precios nuevos desde el "+dm(d)+"? Los días anteriores no cambian."))return;if(b){b.disabled=true;b.textContent="Cargando…"}
+ try{const x=await carRead(),D=carDif(x.pp?.items,x.p,x.es),m=L=>Object.fromEntries(L.map(z=>[z.id,z.a]));if(!x.pp)throw new Error("No se encontraron los productos de la caja.");
+  if(D.t){/* primero queda guardado el precio anterior; si algo falla después, se puede volver a pulsar sin dañar nada */
+   await histAdd(d,{o:m(D.o),c:m(D.c),e:m(D.e)});
+   if(D.o.length){const p={...x.p};D.o.forEach(z=>{p[z.id]=z.d});await db.doc("precios/lista").set({p});PR=p}
+   if(D.e.length){const l=x.es.map(z=>carFam(z)?{...z,dif:CARTA.famEsp}:z);await db.doc("config/especiales").set({l,por:who(),t:Date.now()});ESPC=l}
+   if(D.c.length){const q={...x.pp,items:x.pp.items.map(z=>carP(z.id)!==undefined?{...z,p:carP(z.id)}:z),por:who(),at:Date.now()};await db.doc("config/posprod").set(q);POSCFG={...q}}
+   const H=[...D.c.filter(z=>!z.s).map(z=>({l:"Caja · "+z.n,a:cop(z.a),d:cop(z.d)})),...D.o.map(z=>({l:"Inventario · "+z.n,a:cop(z.a),d:cop(z.d)})),...D.e.map(z=>({l:"Ajuste · "+z.n,a:sgn(z.a),d:sgn(z.d)}))];
+   await logH("precio_cambio","Cargó la carta nueva: "+D.t+" precios, desde el "+d,H)}
+  CAR=null;PP=null;pprInit();renderPanel();toast("Precios cargados ✓ Rigen desde el "+dm(d)+".")}
+ catch(e){if(b){b.disabled=false;b.textContent="Cargar los precios nuevos"}toast("No se pudo completar: "+(e?.code||e?.message||e)+". Vuelva a pulsar el botón.")}}
+function pprInit(){const base=posCat0().map(x=>({id:x.id,cod:x.cod||"",n:x.n,p:x.p,cat:x.cat||"",img:x.img||"",inv:(x.inv||[]).map(a=>({k:a.k,q:a.q})),...(x.grupo?{grupo:[...x.grupo]}:{}),on:true}));
  const off=(POSCFG?.items||[]).filter(x=>x.on===false).map(x=>({...x,inv:(x.inv||[]).map(a=>({...a}))}));
  const ord=(POSCFG?.items||[]).map(x=>x.id),all=[...base,...off];if(ord.length)all.sort((a,b)=>{const i=ord.indexOf(a.id),j=ord.indexOf(b.id);return(i<0?999:i)-(j<0?999:j)});
  PP={items:all,dir:POSCFG?.dir||"",tel:POSCFG?.tel||"",nit:POSCFG?.nit||"",ni:{n:"",cod:"",p:""}}}
@@ -660,7 +709,7 @@ function pprHtml(){if(!canPpr())return`<div class="card"><p class="sub">Sin perm
    <td>${x.grupo?`<div class="sub" style="margin:0 0 4px"><b>Pregunta cuál es.</b> Opciones:</div>${x.grupo.map((id,j)=>{const o=PP.items.find(z=>z.id===id);return`<div style="display:flex;gap:4px;margin:2px 0"><span style="flex:1">${j+1}. ${esc(o?o.n:id)}</span><button class="s sm" data-a="pprvardel" data-i="${i}" data-j="${j}">✕</button></div>`}).join("")}<div style="display:flex;gap:4px;margin-top:4px"><select id="pp_vs${i}">${PP.items.filter(z=>z.id!==x.id&&!z.grupo&&!x.grupo.includes(z.id)).map(z=>`<option value="${esc(z.id)}">${esc(z.n)}</option>`).join("")}</select><button class="s sm" data-a="pprvaradd" data-i="${i}">+ Opción</button></div><button class="s sm" data-a="pprgrpoff" data-i="${i}" style="margin-top:4px">Quitar opciones</button>`:`${x.inv.map((a,j)=>`<div style="display:flex;gap:4px;margin:2px 0"><select id="pp_k${i}_${j}">${opts(a.k)}</select><input id="pp_q${i}_${j}" inputmode="decimal" value="${a.q}" style="width:62px" title="Cantidad de inventario que descuenta cada unidad vendida (ej. porción = 0.125 de familiar)"><button class="s sm" data-a="pprinvdel" data-i="${i}" data-j="${j}">✕</button></div>`).join("")||`<span class="sub">Sin inventario (no descuenta)</span>`}<button class="s sm" data-a="pprinvadd" data-i="${i}">+ Inventario</button> <button class="s sm" data-a="pprgrpon" data-i="${i}" title="El código pregunta cuál es (por ejemplo, el sabor de la gaseosa)">Preguntar cuál es</button>`}</td>
    <td class="n"><input type="checkbox" id="pp_o${i}" ${x.on===false?"":"checked"}></td>
    <td class="n"><button class="s sm" data-a="pprdel" data-i="${i}">🗑</button></td></tr>`}).join("");
- return`<div class="card"><h2>Productos de la caja registradora</h2><p class="sub">Aquí se define lo que la cajera vende: su código, precio y a qué producto(s) del inventario descuenta. Lo vendido se compara en <b>Inventario y productos → Día</b> (columna «Venta caja reg.») con la diferencia del inventario.</p>
+ return carHtml()+`<div class="card"><h2>Productos de la caja registradora</h2><p class="sub">Aquí se define lo que la cajera vende: su código, precio y a qué producto(s) del inventario descuenta. Lo vendido se compara en <b>Inventario y productos → Día</b> (columna «Venta caja reg.») con la diferencia del inventario.</p>
  <div class="ppf"><input type="search" id="pp_f" placeholder="Buscar producto o código…" value="${esc(PP.f||"")}"><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="pp_so" ${PP.so?"checked":""}> Mostrar opciones de los productos que preguntan «¿cuál es?» (${opS.size})</label></div>
  <datalist id="pp_cats">${[...new Set(PP.items.map(x=>x.cat).filter(Boolean).concat(["Pizzas","Comidas","Bebidas","Heladería","Otros"]))].map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
  <div class="sc"><table class="pm"><tr><th>Orden</th><th>Código</th><th>Producto</th><th>Categoría · foto</th><th class="n">Precio</th><th>Descuenta del inventario</th><th class="n">Activo</th><th></th></tr>${rows}</table></div>
@@ -682,14 +731,14 @@ async function pprAct(d){pprSync();const A=d.a,i=+d.i,j=+d.j,L=PP.items;
  else if(A==="pprvardel")L[i].grupo.splice(j,1);
  else if(A==="pprnew"){const n=PP.ni.n.trim(),p=num(PP.ni.p);if(n.length<2||p<=0)return toast("Escriba nombre y precio.");const c=(PP.ni.cod||"").trim();if(c&&L.some(x=>posCods(x).some(k=>posCods({cod:c}).includes(k))))return toast("Ese código ya existe.");
   let id=slug(n),b=id,z=2;while(L.some(x=>x.id===id))id=b+"_"+z++;L.push({id,cod:c,n,p,inv:[],cat:(PP.ni.cat||"").trim(),on:true});PP.ni={n:"",cod:"",p:"",cat:""}}
- else if(A==="pprcarta"){const H=[["Copa Tentación",15000],["Copa Fantasía",17000],["Banana Split",17000],["Canasta de Helado",18000],["Helado Payaso",10000],["Helado Gusano",13000],["Cono 1 bola",6000],["Cono 2 bolas",11000],["Ensalada de frutas",16000],["Ensalada de frutas especial",20000],["Malteada",17000]];
-  const O=[["Pizza porción",12000,"pizza porcion",""],["Pizza personal",24000,"pizza personal",""],["Pizza junior",40000,"pizza junior",""],["Pizza mediana",60000,"pizza medi",""],["Pizza familiar",78000,"pizza familiar",""],
+ else if(A==="pprcarta"){const H=[["Copa Tentación",16000],["Copa Fantasía",18000],["Banana Split",18000],["Canasta de Helado",19000],["Helado Payaso",11000],["Helado Gusano",14000],["Cono 1 bola",7000],["Cono 2 bolas",13000],["Ensalada de frutas",17000],["Ensalada de frutas especial",21000],["Malteada",18000]];
+  const O=[["Pizza porción",13000,"pizza porcion",""],["Pizza personal",26000,"pizza personal",""],["Pizza junior",44000,"pizza junior",""],["Pizza mediana",65000,"pizza medi",""],["Pizza familiar",85000,"pizza familiar",""],
    ["Napolitana especial personal",38000,"napolitana especial personal",""],["Napolitana especial junior",56000,"napolitana especial junior",""],["Napolitana especial mediana",72000,"napolitana especial medi",""],["Napolitana especial familiar",90000,"napolitana especial familiar",""],
    ["Lasagna mediana",23000,"lasagna medi",""],["Lasagna grande",26000,"lasagna grande",""],["Ceviche",21000,"ceviche","especial"],["Ceviche especial",25000,"ceviche especial",""],
    ["Hamburguesa con pan",18000,"hamburguesa pan","especial mixta combo"],["Hamburguesa con pan especial",20000,"hamburguesa pan especial",""],["Hamburguesa con pan mixta",24000,"hamburguesa pan mixta",""],["Hamburguesa con patacón",19000,"hamburguesa patacon","especial mixta"],["Hamburguesa con patacón especial",22000,"hamburguesa patacon especial",""],["Hamburguesa con patacón mixta",25000,"hamburguesa patacon mixta",""],["Hamburguesa mexicana",21000,"hamburguesa mexicana",""],["Hamburguesa hawaiana",23000,"hamburguesa hawaiana",""],
    ["Perro caliente",15000,"perro","especial"],["Perro caliente especial",21000,"perro especial",""],["Salchipapas",16000,"salchipapa","especial mini"],["Salchipapa especial",27000,"salchipapa especial",""],["Salchipapa mini",10000,"salchipapa mini",""],["Papas a la francesa",10000,"papas francesa",""],
    ["Patacolo",28000,"patacolo",""],["Mazorcada",28000,"mazorcada",""],["Costillas BBQ",30000,"costillas",""],["Picada",32000,"picada",""],["Pechuga a la plancha",32000,"pechuga",""],["Churrasco",39000,"churrasco",""],
-   ["Jugo en leche",10000,"jugo leche",""],["Jugo en agua",9000,"jugo agua",""],["Limonada natural",9000,"limonada natural",""],["Limonada de coco",13000,"limonada coco",""],["Limonada cerezada",13000,"limonada cerezada",""],["Gatorade",5000,"gatorade",""],["Agua botella",4000,"agua botella",""],["Mr Tea",5000,"mr tea",""]];
+   ["Jugo en leche",10000,"jugo leche",""],["Jugo en agua",9000,"jugo agua",""],["Limonada natural",9000,"limonada natural",""],["Limonada de coco",14000,"limonada coco",""],["Limonada cerezada",14000,"limonada cerezada",""],["Gatorade",5000,"gatorade",""],["Agua botella",5000,"agua botella",""],["Mr Tea",5000,"mr tea",""]];
   const fm=(s,tk,ex)=>{const n=norm(s),w=tk.split(" ");return w.every(z=>n.includes(z))&&!(ex?ex.split(" ").some(z=>n.includes(z)):false)};
   const ok=[],dif=[],no=[],add=[];
   H.forEach(([n,pr])=>{const tk=norm(n).replace(/[^a-z0-9 ]/g,""),m=L.filter(x=>fm(x.n,tk,tk.includes("especial")?"":"especial"));
@@ -699,14 +748,14 @@ async function pprAct(d){pprSync();const A=d.a,i=+d.i,j=+d.j,L=PP.items;
   PP.rep=(add.length?`<div>🍦 <b>Agregué/ajusté en heladería (${add.length}):</b><br>${add.map(esc).join("<br>")}</div>`:"<div>🍦 La heladería ya estaba completa.</div>")+(dif.length?`<div style="margin-top:6px">⚠️ <b>Precios distintos a la carta (${dif.length}):</b><br>${dif.join("<br>")}<br><i>No los cambié: dígame cuáles corregir.</i></div>`:"<div style=\"margin-top:6px\">✅ Todos los precios encontrados coinciden con la carta.</div>")+(no.length?`<div style="margin-top:6px">❓ <b>No encontré en la caja (puede tener otro nombre):</b><br>${no.map(esc).join("<br>")}</div>`:"")+`<div style="margin-top:6px">✔️ Coinciden: ${ok.length}. Pulse «Guardar cambios» para guardar lo agregado.</div>`}
  else if(A==="pprsave"){const cs=L.flatMap(x=>posCods(x));if(new Set(cs).size!==cs.length)return toast("Hay códigos repetidos.");if(L.some(x=>x.grupo&&x.on!==false&&!x.grupo.length))return toast("Un producto con opciones necesita al menos una opción.");if(L.some(x=>!x.grupo&&x.p<=0&&x.on!==false))return toast("Hay productos activos sin precio.");
   const items=L.map(x=>({id:x.id,cod:x.cod||"",n:x.n,p:x.p,cat:x.cat||"",img:x.img||"",inv:x.grupo?[]:x.inv.filter(a=>a.k&&a.q>0),...(x.grupo?{grupo:x.grupo.filter(id=>L.some(z=>z.id===id&&!z.grupo))}:{}),on:x.on!==false}));if(JSON.stringify(items).length>900000)return toast("Las fotos pesan demasiado: quite algunas fotos o use imágenes más pequeñas.");
-  try{await db.doc("config/posprod").set({items,dir:PP.dir,tel:PP.tel,nit:PP.nit,por:who(),at:Date.now()});POSCFG={items,dir:PP.dir,tel:PP.tel,nit:PP.nit};logH("posprod","Productos de caja registradora actualizados",{n:items.length});toast("Guardado.");pprInit()}catch(e){return toast("No se pudo guardar: "+(e.message||e))}}
+  try{const ant=Object.fromEntries((POSCFG?.items||[]).map(x=>[x.id,x.p])),cb={};items.forEach(x=>{if(ant[x.id]!==undefined&&num(ant[x.id])!==num(x.p))cb[x.id]=ant[x.id]});if(Object.keys(cb).length)await histAdd(today(),{c:cb});await db.doc("config/posprod").set({items,dir:PP.dir,tel:PP.tel,nit:PP.nit,por:who(),at:Date.now()});POSCFG={items,dir:PP.dir,tel:PP.tel,nit:PP.nit};logH("posprod","Productos de caja registradora actualizados",{n:items.length});toast("Guardado.");pprInit()}catch(e){return toast("No se pudo guardar: "+(e.message||e))}}
  renderPanel()}
 function ipZCell(r,k,w){if(!r.pos||!r.vn)return`<td class="n" title="${r.pos?"Ese día no hay ventas en la caja registradora":"No se pudo cargar la caja registradora"}">–</td>`;const z=r.pos[k]||0,ok=Math.abs(z-w.dif)<=Math.max(num(IP.tol),.05);
  return`<td class="n" title="${ok?"Coincide con la diferencia de inventario":"No coincide con la diferencia de inventario ("+rd(w.dif)+")"}">${z?rd(z):"–"} ${ok?(z||w.dif?'<span class="okc">✓</span>':""):'<span class="rojo">⚠</span>'}</td>`}
 function ipBlock(s,r){const hd=`<h2 style="margin:0 0 4px">${esc(s)} · ${ipDl(IP.f)}</h2>`;
  if(!r||r.none)return`<div class="card">${hd}<p class="sub">⏳ Ese día todavía no tiene cierre de caja guardado.</p></div>`;
  if(r.pend)return`<div class="card">${hd}<p class="sub">⏳ Todavía no se puede calcular: falta el inventario del ${ipDl(addD(r.f,1))} (el inventario final del día es el conteo del día siguiente; la auxiliar de caja o la contable).</p></div>${ipVentaCard(r)}`;
- const P_=IP.D.P,pr=k=>P_[k]??DEFP[k]??fake(k),R=v=>Math.round(v)===0;let body="",tv=0,nd=0;
+ const pr=k=>P(k,r.f),R=v=>Math.round(v)===0;let body="",tv=0,nd=0;
  IPSEC.forEach(([sn,fn])=>{const it=ALL.filter(x=>fn(x)&&r.rows[x.k]);if(!it.length)return;body+=`<tr class="sec"><td colspan="10">${sn}</td></tr>`;
   it.forEach(x=>{const w=r.rows[x.k],v=Math.max(w.dif,0)*pr(x.k);tv+=v;body+=`<tr><td>${esc(prdName(x))}</td><td class="n">${rd(w.ini)}</td><td class="n">${w.ent?"+"+rd(w.ent):"–"}</td><td class="n">${w.sal?"−"+rd(w.sal):"–"}</td><td class="n">${rd(w.fin)}</td><td class="n" ${w.dif<-0.005?'style="color:var(--bad)"':""} data-tt="${ttj(prdName(x),[{c:"var(--ac)",n:"Cantidad",v:String(rd(w.dif))},{c:"var(--ac)",n:"Valor",v:cop(v)}])}"><b>${rd(w.dif)}</b></td>${ipZCell(r,x.k,w)}<td class="n">${w.baj?rd(w.baj):"–"}</td><td class="n">${cop(v)}</td><td>${ipCmpCell(w.cmp)}</td></tr>`;if(w.cmp&&(Math.abs(w.cmp.dI||0)>num(IP.tol)||Math.abs(w.cmp.dF||0)>num(IP.tol)))nd++})});
  const M=r.M,fl=r.falta,bad=fl>0&&!R(fl),kn=k=>k==="contable"?"auxiliar contable":"auxiliar de caja",usado=`Inicial: ${kn(r.s0)} · Final: ${kn(r.s1)}`;
@@ -761,7 +810,7 @@ function ipPreHtml(){const dir=["gerente","dueno"].includes(rol),req=["auxiliar"
  const pe=REQ.filter(r=>r.estado==="pendiente"),sol=pe.length?`<h3 style="margin:14px 0 6px">Solicitudes pendientes</h3><div class="sc"><table><tr><th>Producto</th><th class="n">Actual</th><th class="n">Nuevo</th><th>Solicitó</th><th></th></tr>${pe.map(r=>`<tr><td>${esc(nameOf(r.k))}</td><td class="n">${cop(r.actual)}</td><td class="n">${cop(r.nuevo)}</td><td>${esc(r.por)}</td><td>${dir?`<button class="s sm" data-a="ipok" data-id="${r.id}">Aprobar</button> <button class="s sm" data-a="ipno" data-id="${r.id}">Rechazar</button>`:""}</td></tr>`).join("")}</table></div>`:"";
  if(IP.L)return`<div class="card"><p class="sub">Cargando…</p></div>`;
  const addF=cfg?`<div class="it" style="margin-bottom:12px"><h3>➕ Agregar producto</h3><div class="g"><label class="f"><small>Nombre del producto</small><input id="npn" type="text" placeholder="Ej.: Jugo de mora"></label><label class="f"><small>Grupo</small><select id="npc">${AREAS.map(a=>`<option>${a}</option>`).join("")}</select></label><label class="f"><small>Precio (opcional)</small><input id="npp" ${MN} placeholder="0"></label></div><button style="margin-top:8px" data-a="ipadd">Agregar al inventario</button></div>`:"";
- return`<div class="card"><h2 style="margin:0 0 4px">💲 Productos y precios</h2><p class="sub" style="margin:0 0 10px">${dir?"Usted puede cambiar precios directamente.":req?"Para cambiar un precio se solicita la aprobación del gerente.":"Solo lectura."} El cambio aplica a los cálculos desde ya (también a días pasados).${cfg?" Con las flechas ↑ ↓ cambia el orden en que aparecen los productos en el inventario de la cajera (las masas siempre van primero).":""}</p>${addF}<div class="sc"><table><tr>${cfg?"<th>Orden</th>":""}<th>Grupo</th><th>Producto</th><th class="n">Precio</th><th></th></tr>${rows}</table></div>${sol}</div>`}
+ return`<div class="card"><h2 style="margin:0 0 4px">💲 Productos y precios</h2><p class="sub" style="margin:0 0 10px">${dir?"Usted puede cambiar precios directamente.":req?"Para cambiar un precio se solicita la aprobación del gerente.":"Solo lectura."} El precio nuevo rige desde hoy; los días anteriores quedan con el precio de antes.${cfg?" Con las flechas ↑ ↓ cambia el orden en que aparecen los productos en el inventario de la cajera (las masas siempre van primero).":""}</p>${addF}<div class="sc"><table><tr>${cfg?"<th>Orden</th>":""}<th>Grupo</th><th>Producto</th><th class="n">Precio</th><th></th></tr>${rows}</table></div>${sol}</div>`}
 function ipHtml(){const tabs=[["dia","Día"],["cal","Calendario"],["cmp","Caja vs contable"],["ven","Ventas por producto"],["baj","🗑️ Bajas"],["pre","Productos y precios"]];
  const head=`<div class="card"><h2>📦 Inventario y productos</h2><p class="sub" style="margin:4px 0 0">Las ventas de un día se comparan con el inventario de ese día y el del día siguiente, usando en cada fecha el primer conteo que haya (contable; si no, caja).</p><div class="tabs sub">${tabs.map(([k,l])=>`<button class="tab ${IP.tab===k?"on":""}" data-a="ipt" data-t="${k}">${l}</button>`).join("")}</div></div>`;
  if(IP.tab==="ven")return head+prdHtml();
@@ -775,17 +824,17 @@ function ipHtml(){const tabs=[["dia","Día"],["cal","Calendario"],["cmp","Caja v
 async function ipXl(){if(IP.tab==="ven")return prdXl();if(IP.tab==="pre")return toast("Elija Día, Calendario o Caja vs contable para descargar.");
  if(!await needXL())return toast("No se pudo cargar el generador de Excel. Recargue la página.");
  const D=IP.D;if(!D||!D.days.some(x=>x.rows||x.vt!==undefined))return toast("No hay datos para descargar.");
- const P_=D.P,pr=k=>P_[k]??DEFP[k]??fake(k),wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
+ const pr=P,wb=new ExcelJS.Workbook();wb.creator="Cierre diario";wb.created=new Date();
  const sub=`${IP.ss.join(", ")} · ${D.a===D.b?dm(D.a):dm(D.a)+" a "+dm(D.b)} · el inventario final de cada día es el conteo del día siguiente`;
  xlSheet(wb,"Faltantes","Inventario y faltantes por día",sub,[{h:"Fecha",w:12},{h:"Día",w:8},{h:"Sede",w:11},{h:"Inventario usado",w:16},{h:"Consumo valorizado",w:16,f:"money"},{h:"Ajustes especiales",w:14,f:"money"},{h:"Heladería (caja registradora)",w:16,f:"money"},{h:"Descuentos, consumos y cortesías",w:18,f:"money"},{h:"Dinero que debe haber",w:16,f:"money"},{h:"Venta registrada",w:15,f:"money"},{h:"Venta total (efectivo total)",w:16,f:"money"},{h:"Z de la caja",w:15,f:"money"},{h:"Dif. Z",w:13,f:"money",alert:true},{h:"Faltante (+ falta / − sobra)",w:16,f:"money",alert:true},{h:"Dif. de inventarios (caja vs contable)",w:18,f:"money",alert:true}],
   D.days.filter(x=>!x.none).map(x=>[x.f,DN[dow(x.f)],x.s,x.src==="contable"?"Contable":x.src==="caja"?"Caja":x.src==="mixto"?"Mixto":"Pendiente",x.M?x.M.b:"",x.M?x.M.e:"",x.M?x.M.h:"",x.d,x.M?x.M.n:"",x.t,x.vt,x.Z??"",x.zd??"",x.rows?x.falta:"",x.dinv??""]),{tab:"FFC0392B",sum:[4,5,6,7,8,9,10,11,12,13,14]});
- const det=[];D.days.filter(x=>x.rows).forEach(x=>ALL.forEach(p=>{const w=x.rows[p.k];if(w)det.push([x.f,x.s,prdName(p),w.ini,w.ent,w.sal,w.fin,w.baj,w.dif,pr(p.k),Math.max(w.dif,0)*pr(p.k)])}));
+ const det=[];D.days.filter(x=>x.rows).forEach(x=>ALL.forEach(p=>{const w=x.rows[p.k];if(w)det.push([x.f,x.s,prdName(p),w.ini,w.ent,w.sal,w.fin,w.baj,w.dif,pr(p.k,x.f),Math.max(w.dif,0)*pr(p.k,x.f)])}));
  xlSheet(wb,"Detalle por producto","Inventario inicial, final y diferencia por producto",sub,[{h:"Fecha",w:12},{h:"Sede",w:11},{h:"Producto",w:28},{h:"Inv. inicial",w:12,f:"dec"},{h:"Entradas",w:11,f:"dec"},{h:"Salidas",w:11,f:"dec"},{h:"Inv. final",w:12,f:"dec"},{h:"Bajas",w:10,f:"dec"},{h:"Diferencia",w:12,f:"dec"},{h:"Precio",w:12,f:"money"},{h:"Valor",w:14,f:"money"}],det,{tab:"FF8D8378"});
  const buf=await wb.xlsx.writeBuffer(),url=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})),a=document.createElement("a");
  a.href=url;a.download=`Faltantes_${IP.ss.join("-")}_${D.a}${D.a===D.b?"":"_"+D.b}.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
  await logH("excel",`Descargó inventario y faltantes (${IP.ss.join(", ")}, ${D.a} a ${D.b})`,[],{});toast("Excel descargado ✓")}
 async function ipPrice(k,n){const dir=["gerente","dueno"].includes(rol),o=P(k);
- if(dir){PR[k]=n;await db.doc("precios/lista").set({p:PR});await logH("precio_cambio",`Cambió el precio de ${nameOf(k)} a ${cop(n)}`,[{l:nameOf(k),a:cop(o),d:cop(n)}])}
+ if(dir){await prSet(k,n);await logH("precio_cambio",`Cambió el precio de ${nameOf(k)} a ${cop(n)} (desde hoy)`,[{l:nameOf(k),a:cop(o),d:cop(n)}])}
  else{await db.collection("solicitudes").add({k,nuevo:n,actual:o,por:who(),rol,estado:"pendiente",t:Date.now()});await logH("precio_solicitud",`Solicitó cambiar el precio de ${nameOf(k)} a ${cop(n)}`,[{l:nameOf(k),a:cop(o),d:cop(n)}]);await loadReq()}
  IP.ed=null;renderPanel()}
 /* ---------- consumos de empleados ---------- */
@@ -935,7 +984,7 @@ function render(){queueMicrotask(mzGate);
   h+=sec("cortes",N()+". Masas cortadas",C.cuts.map((c,i)=>`<div class="it"><div class="g">${fld(`C.cuts.${i}.cant`,"Cantidad",c.cant,dI)}${fsel(`C.cuts.${i}.de`,"Se cortó de",c.de,dI)}${fsel(`C.cuts.${i}.a`,"A tamaño",c.a,dI)}</div>${dI?"":`<button class="s sm" style="margin-top:8px" data-del="cuts.${i}">Quitar</button>`}</div>`).join("")+(C.cuts.length?"":`<p class="sub">Sin cortes.</p>`)+(dI?"":`<button class="s" data-add="cuts">+ Agregar corte</button>`),false);
   h+=sec("prods",N()+". Inventario de productos",PROD.map(x=>{const k=x.k,d=C.inv[k]||{};return`<div class="it" data-n="${esc(x.n.toLowerCase())}"><h3>${esc(x.n)} <span class="sub">· antes: ${prev.inv?.[k]?.quedan??"–"}</span></h3><div class="g">${ro("en-"+k,"Entradas")}${ro("sa-"+k,"Salidas")}${bajaF("C",k,d,dI)}${fld(`C.inv.${k}.quedan`,"Quedan",iv(k,"quedan"),dI)}${cj?"":ro("c-"+k,"Consumo")}</div></div>`}).join(""),true)}
  if(seeA()&&rol!=="cajero"){h+=lockBar("aux");
-  h+=sec("aux",N()+". Inventario de la auxiliar contable",`<p class="sub" style="margin:0 0 10px">Haga su propio conteo: se compara con el de la auxiliar de caja y calcula el dinero que debe haber.</p>`+ALL.map(x=>{const k=x.k,m=MASAS.includes(x),a=A.inv[k]||{};return`<div class="it" data-n="${esc(x.n.toLowerCase())}"><h3>${esc(x.n)} <span class="sub">· antes: ${PA.inv?.[k]?.quedan??"–"} · precio ${cop(P(k))}</span></h3><div class="g">${ro("aen-"+k,"Entradas")}${ro("asa-"+k,"Salidas")}${bajaF("A",k,a,dA)}${fld(`A.inv.${k}.quedan`,"Quedan",a.quedan,dA)}${porF("A",k,a,dA)}</div><div class="calc">${ro("fx-"+k,"Dif. vs aux. caja")}${ro("ac-"+k,"Consumo")}${ro("av-"+k,"Valor")}</div></div>`}).join("")+`<div class="tot"><span><small>Valor consumido − descuentos, consumos y cortesías = dinero que debe haber</small><span id="am"></span></span></div>`,true)+priceCard()}
+  h+=sec("aux",N()+". Inventario de la auxiliar contable",`<p class="sub" style="margin:0 0 10px">Haga su propio conteo: se compara con el de la auxiliar de caja y calcula el dinero que debe haber.</p>`+ALL.map(x=>{const k=x.k,m=MASAS.includes(x),a=A.inv[k]||{};return`<div class="it" data-n="${esc(x.n.toLowerCase())}"><h3>${esc(x.n)} <span class="sub">· antes: ${PA.inv?.[k]?.quedan??"–"} · precio ${cop(P(k,F))}</span></h3><div class="g">${ro("aen-"+k,"Entradas")}${ro("asa-"+k,"Salidas")}${bajaF("A",k,a,dA)}${fld(`A.inv.${k}.quedan`,"Quedan",a.quedan,dA)}${porF("A",k,a,dA)}</div><div class="calc">${ro("fx-"+k,"Dif. vs aux. caja")}${ro("ac-"+k,"Consumo")}${ro("av-"+k,"Valor")}</div></div>`}).join("")+`<div class="tot"><span><small>Valor consumido − descuentos, consumos y cortesías = dinero que debe haber</small><span id="am"></span></span></div>`,true)+priceCard()}
  h+=barHtml();
  $("app").innerHTML=h;derived();espCheck();filterQ()}
 function filterQ(){const q=QS.trim().toLowerCase();document.querySelectorAll(".it[data-n]").forEach(e=>{e.hidden=!!q&&!e.dataset.n.includes(q)})}
@@ -1079,7 +1128,9 @@ const POSM=["Efectivo","Datáfono","Transferencia"],canPosAnul=()=>["administrad
 const posPrice=k=>PPR[k]??DEFP[k]??0;
 /* catálogo de la caja registradora: el guardado en config/posprod o, si no existe, el derivado de la lista de precios + porción */
 const posCatN=c=>c==="Masas"?"Pizzas":(c||"Otros");
-const posCat=()=>{if(POSCFG?.items?.length)return POSCFG.items.filter(x=>x.on!==false).map(x=>({...x,cat:posCatN(x.cat||catOf(x.inv?.[0]?.k))}));const L=[];ALL.forEach(x=>{const pr=x.k==="familiar"?78000:posPrice(x.k);if(pr>0)L.push({id:x.k,cod:"",n:pName(x.k),p:pr,inv:[{k:x.k,q:1}],cat:posCatN(catOf(x.k))});if(x.k==="familiar")L.push({id:"porcion",cod:"",n:"Pizza porción",p:12000,inv:[{k:"familiar",q:0.125}],cat:"Pizzas"})});return L};
+/* precio según la fecha de la venta: una venta que se agrega a un día anterior se cobra con el precio de ese día */
+const posCat=()=>{const L=posCat0();return F&&HISTP.some(h=>h.c&&h.d>F)?L.map(x=>({...x,p:prAt("c",x.id,F,x.p)})):L};
+const posCat0=()=>{if(POSCFG?.items?.length)return POSCFG.items.filter(x=>x.on!==false).map(x=>({...x,cat:posCatN(x.cat||catOf(x.inv?.[0]?.k))}));const L=[];ALL.forEach(x=>{const pr=x.k==="familiar"?85000:posPrice(x.k);if(pr>0)L.push({id:x.k,cod:"",n:pName(x.k),p:pr,inv:[{k:x.k,q:1}],cat:posCatN(catOf(x.k))});if(x.k==="familiar")L.push({id:"porcion",cod:"",n:"Pizza porción",p:13000,inv:[{k:"familiar",q:0.125}],cat:"Pizzas"})});return L};
 /* existencias estimadas: conteo del cierre de ayer + movimientos de hoy − ventas de la caja */
 let PSTK={};
 const posSoldK=k=>POSV.filter(v=>v.estado!=="anulada").reduce((q,v)=>q+(v.items||[]).reduce((a,x)=>a+(x.inv?.length?x.inv.filter(i=>i.k===k).reduce((b,i)=>b+x.c*i.q,0):(x.k===k?x.c:0)),0),0);
@@ -1322,7 +1373,7 @@ async function bajLoad(){const ss=sedesSel(),cj=rol==="cajero";if(!cj&&(!BJA.s||
   BJA.D=q.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.tipo==="baja"&&(cj||(BJA.s==="Todas"?sedesP().includes(x.sede):x.sede===BJA.s))).sort((a,b)=>a.fecha<b.fecha?1:a.fecha>b.fecha?-1:(b.t||0)-(a.t||0))}catch(e){BJA.D=[];toast("No se pudieron cargar las bajas: "+(e?.code||e?.message||e))}
  if(!cj)try{const pr=await db.doc("precios/lista").get();PR=pr.exists?(pr.data().p||{}):PR}catch(e){}
  BJA.L=false;render()}
-const bajVal=x=>num(x.cant)*P(x.k)/(x.porc?8:1);
+const bajVal=x=>num(x.cant)*P(x.k,x.fecha)/(x.porc?8:1);
 function bajHtml(){const cj=rol==="cajero",ss=sedesSel(),D=BJA.D,tot=D.reduce((a,x)=>a+bajVal(x),0);
  return`<div class="card"><div class="flt" style="margin:0;justify-content:space-between"><h2 style="margin:0">🗑️ Bajas</h2>${canMov()?`<button data-a="bjnew" data-ctx="lista">🗑️ Realizar una baja</button>`:""}</div><p class="sub" style="margin:6px 0 0">${cj?"Bajas de hoy. Cada una se descuenta sola del inventario de la caja.":"Productos que se dañaron, vencieron o no se pudieron vender. Cada baja se descuenta sola del inventario."}</p>
  ${cj?"":`<div class="g" style="margin-top:10px">${ss.length>1?`<label class="f"><small>Sede</small><select id="bj_fs">${["Todas",...ss].map(x=>`<option ${x===BJA.s?"selected":""}>${esc(x)}</option>`).join("")}</select></label>`:""}<label class="f"><small>Desde</small><input type="date" id="bj_a" value="${BJA.a||""}" max="${today()}"></label><label class="f"><small>Hasta</small><input type="date" id="bj_b" value="${BJA.b||""}" max="${today()}"></label></div>`}</div>
@@ -1910,11 +1961,11 @@ function ventasHtml(cur,pr,r,a,p,sedes){
  return`<div class="kp">${hero}${tiles}</div>${difCard}${gasCard}${line}<div class="g2">${sedeCard}${payCard}</div><div class="g2">${wdCard}${outCard}</div>`}
 /* Ventas de productos: las mismas comparativas, pero en unidades (consumo del inventario de cada día) */
 function prodHtml(cur,pr,r,sedes){
- const U=rs=>{const o={};let n=0,val=0;const dias=new Set();rs.forEach(x=>{if(!x.u)return;n++;val+=x.ub||0;dias.add(x.fecha);Object.entries(x.u).forEach(([k,v])=>{if(v!==null)o[k]=(o[k]||0)+v})});return{o,n,val,dias,t:sumU(o)}};
+ const U=rs=>{const o={},w={};let n=0,val=0;const dias=new Set();rs.forEach(x=>{if(!x.u)return;n++;val+=x.ub||0;dias.add(x.fecha);Object.entries(x.u).forEach(([k,v])=>{if(v!==null){o[k]=(o[k]||0)+v;w[k]=(w[k]||0)+v*P(k,x.fecha)}})});return{o,w,n,val,dias,t:sumU(o)}};
  const c=U(cur),p=U(pr),days=Array.from({length:r.n},(_,i)=>addD(r.f,i)),get=x=>x.u?sumU(x.u):null;
  const daily=days.map(d=>{const x=cur.filter(z=>z.fecha===d&&z.u);return x.length?x.reduce((q,z)=>q+sumU(z.u),0):0});
  const avg=c.dias.size?c.t/c.dias.size:0,pavg=p.dias.size?p.t/p.dias.size:0;
- const list=Object.keys({...c.o,...p.o}).map(k=>({k,c:c.o[k]||0,p:p.o[k]||0,v:(c.o[k]||0)*P(k)})).sort((x,y)=>y.c-x.c),top=list.find(x=>x.c>0);
+ const list=Object.keys({...c.o,...p.o}).map(k=>({k,c:c.o[k]||0,p:p.o[k]||0,v:c.w[k]||0})).sort((x,y)=>y.c-x.c),top=list.find(x=>x.c>0);
  if(!c.n)return`<div class="card"><h2>Ventas de productos</h2><p class="sub" style="margin-top:8px">No hay inventarios completos en este período: para calcular lo vendido se necesita el inventario del día y el del día siguiente.</p></div>`;
  const hero=`<div class="hero"><div class="lab">Unidades vendidas · ${rangeLabel()}</div><div class="v">${fmtU(c.t)}</div>${dlt(c.t,p.t)}${spark(daily)}</div>`;
  const tiles=`<div class="tiles"><div class="tile"><div class="lab">Promedio de unidades por día</div><div class="v">${fmtU(avg)}</div>${dlt(avg,pavg)}</div>
@@ -2116,7 +2167,7 @@ async function xlBuild(f,e,sedes,label){
    const any=ini2!==""||qc!==""||qa!==""||ent||sal||baj||num(ad.bajas)||num(cd.porciones)||num(cd.bajasp);if(!any)return;
    const cuts=(c.cuts||[]),cin=cuts.filter(z=>z.a===k).reduce((s,z)=>s+num(z.cant),0),cout=cuts.filter(z=>z.de===k).reduce((s,z)=>s+num(z.cant),0);
    let con="";if(ok&&M.r[k]!==null&&M.r[k]!==undefined)con=M.r[k];else if(ini2!==""&&qc!=="")con=ini2+ent-sal-baj-qc+(MASAS.includes(x)?cin-cout:0);
-   const dif=qc!==""&&qa!==""?qa-qc:"",pr=P(k);
+   const dif=qc!==""&&qa!==""?qa-qc:"",pr=P(k,c.fecha);
    const sale=Object.values(MM).filter(z=>z.sede===c.sede&&z.fecha===c.fecha&&z.k===k&&z.tipo==="salida").reduce((o,z)=>{o[z.hacia]=(o[z.hacia]||0)+num(z.cant);return o},{});
    INV.push([dObj(c.fecha),c.sede,catOf(k),x.n,ini2,ent,sal,Object.entries(sale).map(([a,b])=>a+": "+b).join(" · "),baj,nc.porciones===undefined||nc.porciones===""?"":num(nc.porciones),qc,qa,dif,con===""?"":Math.round(con*10)/10,pr,con===""?"":Math.round(con*pr)]);
    if(dif!==""&&dif!==0)ALR.push([dObj(c.fecha),c.sede,"Inventario distinto entre caja y contable",`${x.n}: caja ${qc} · contable ${qa}`,dif]);
@@ -2136,7 +2187,7 @@ async function xlBuild(f,e,sedes,label){
  r=xlBlock(ws,r,"Top 10 productos por valor consumido",["Producto","Sede","Valor consumido"],tv.map(x=>[x.n,x.s,Math.round(x.v)]),["txt","txt","money"]);
  r=xlBlock(ws,r,"Top 10 productos con más bajas (unidades)",["Producto","Sede","Bajas"],tb.map(x=>[x.n,x.s,x.b]),["txt","txt","int"]);
  ws.getCell(r,1).value="Notas";ws.getCell(r,1).font={bold:true};
- ["Los valores de inventario usan la lista de precios vigente hoy en el sistema; si un precio cambia, los valores de fechas anteriores se recalculan con el precio nuevo.","Dinero que debe haber = valor consumido (según la auxiliar contable) ± precios especiales + venta de heladería (caja registradora) − descuentos, consumos y cortesías. Solo se calcula cuando existen el inventario contable del día y el del día anterior.","Consumo = inicial + entradas − salidas − bajas − quedan (+ masas cortadas hacia ese tamaño − masas cortadas desde ese tamaño)."].forEach((t,i)=>{const x=ws.getCell(r+1+i,1);x.value=t;x.font={color:{argb:"FF6B625B"}}});
+ ["Cada día se valoriza con el precio que regía ese día: un cambio de precio no modifica las fechas anteriores. La hoja «Precios» muestra los del último día del informe.","Dinero que debe haber = valor consumido (según la auxiliar contable) ± precios especiales + venta de heladería (caja registradora) − descuentos, consumos y cortesías. Solo se calcula cuando existen el inventario contable del día y el del día anterior.","Consumo = inicial + entradas − salidas − bajas − quedan (+ masas cortadas hacia ese tamaño − masas cortadas desde ese tamaño)."].forEach((t,i)=>{const x=ws.getCell(r+1+i,1);x.value=t;x.font={color:{argb:"FF6B625B"}}});
  /* ---- demás hojas ---- */
  const vr=V.map(x=>{const c=x.c;return[dObj(c.fecha),DN[dow(c.fecha)],c.sede,num(c.ef),num(c.dat),num(c.tr),num(c.fa),null,x.d1,x.d2,x.d3,c.caja===""||c.caja===undefined?"":num(c.caja),null,x.M?Math.round(x.M.n):"",x.M?Math.round(x.v-x.M.n):"",c.por?.caja||"",c.por?.inv||"",x.a?(x.a.por||"")+"":"",x.a?"Completo":"Falta contable",c.corregido?`Corregido por ${c.corregido.por}`:"",c.notas||""]});
  vr.forEach((row,i)=>{const n=5+i;row[7]={formula:`SUM(D${n}:G${n})`,result:row[3]+row[4]+row[5]+row[6]};row[12]=row[11]===""?"":{formula:`H${n}+I${n}+J${n}+K${n}-L${n}`,result:row[7].result+row[8]+row[9]+row[10]-row[11]}});
@@ -2152,7 +2203,7 @@ async function xlBuild(f,e,sedes,label){
  const PR2=pl.sort((a,b)=>a.s<b.s?-1:a.s>b.s?1:b.v-a.v).map(x=>[x.s,x.cat,x.n,x.e,x.sa,x.b,Math.round(x.c*10)/10,Math.round(x.v),x.c+x.b>0?x.b/(x.c+x.b):""]);
  xlSheet(wb,"Consumo por producto","Resumen del período por sede y producto",sub,[{h:"Sede",w:11},{h:"Categoría",w:11},{h:"Producto",w:26},{h:"Entradas",w:11,f:"dec"},{h:"Salidas",w:11,f:"dec"},{h:"Bajas",w:11,f:"dec"},{h:"Consumo (unid.)",w:12,f:"dec"},{h:"Valor consumido",w:15,f:"money"},{h:"% de bajas sobre lo movido",w:14,f:"pct"}],PR2,{sum:[3,4,5,6,7],freezeX:3});
  xlSheet(wb,"Alertas","Diferencias y pendientes para revisar",sub,[{h:"Fecha",w:12,f:"date"},{h:"Sede",w:11},{h:"Tipo de alerta",w:42},{h:"Detalle",w:70,wrap:1},{h:"Diferencia",w:14,f:"money",alert:1}],ALR.sort((a,b)=>a[0]-b[0]),{tab:"FFC62828"});
- xlSheet(wb,"Precios","Lista de precios usada en este informe",sub,[{h:"Categoría",w:12},{h:"Producto",w:28},{h:"Precio",w:14,f:"money"}],ALL.map(x=>[catOf(x.k),x.n,P(x.k)]),{tab:"FF8D8378"});
+ xlSheet(wb,"Precios","Lista de precios usada en este informe",sub,[{h:"Categoría",w:12},{h:"Producto",w:28},{h:"Precio",w:14,f:"money"}],ALL.map(x=>[catOf(x.k),x.n,P(x.k,e)]),{tab:"FF8D8378"});
  return wb}
 /* ---------- facturas ---------- */
 const ORG={menor:"Caja menor (del día)",mayor:"Caja mayor",nequi:"Nequi / transferencia",otra:"Banco (cuenta del datáfono)"},orgOf=x=>x.origen||(x.conCaja?"menor":"otra"),facO=(L,o)=>L.filter(x=>!x.anulada&&orgOf(x)===o).reduce((a,x)=>a+num(x.valor),0);
@@ -2755,7 +2806,7 @@ async function setView(v){V=v;RM=false;CONF=false;hideTip();
  if(v==="reg"){await load();return}
  if(v==="pos"){PS=null;await posLoad();return}
  if(v==="mz"){MZT="cu";renderPanel();await mzEntrar();return}
- if(v==="ppr"){PP=null;await loadCfg();pprInit();renderPanel();return}
+ if(v==="ppr"){PP=null;await loadCfg();pprInit();renderPanel();carLoad();return}
  if(v==="emp"){EM.tab="cons";await empLoad();return}
  if(v==="prd"){await ipLoad();return}
  if(v==="res"||v==="cie"){if(v==="res"){SV="sede";RTAB="ven";WV="total";PTV="total"}await subPanel();return}
@@ -2916,8 +2967,9 @@ document.addEventListener("click",async e=>{
  if(d.a==="ipadd"){const n=($("npn").value||"").trim().replace(/\s+/g," "),area=$("npc").value,cat=areaCat(area),pv=num($("npp").value),k=slug(n);if(n.length<2)return toast("Escriba el nombre del producto.");if(ALL.some(x=>x.k===k||norm(x.n)===norm(n)))return toast("Ya existe un producto con ese nombre.");
   try{CFGP={...CFGP,extra:[...(CFGP.extra||[]),{k,n,cat}],areas:{...(CFGP.areas||{}),[k]:area}};PROD.push({k,n,cat});ALL.push({k,n,cat});await cfgSave();await logH("producto_nuevo",`Agregó el producto «${n}» (grupo ${area})`,[{l:"Producto nuevo",a:"–",d:n+" · "+area}]);if(pv>0)await ipPrice(k,pv);else renderPanel();toast("Producto agregado ✓")}catch(x){await loadCfg();toast("No se pudo agregar: "+(x?.message||x?.code||x));renderPanel()}return}
  if(d.a==="ipps"){const v=$("ipn")?.value??"",n=num(v);if(v.trim()===""||n<0)return toast("Escriba el precio (puede ser 0).");await ipPrice(d.k,n);return}
- if(d.a==="ipok"||d.a==="ipno"){const r=REQ.find(x=>x.id===d.id);if(!r)return;if(d.a==="ipok"){PR[r.k]=r.nuevo;await db.doc("precios/lista").set({p:PR})}
+ if(d.a==="ipok"||d.a==="ipno"){const r=REQ.find(x=>x.id===d.id);if(!r)return;if(d.a==="ipok")await prSet(r.k,r.nuevo);
   await db.doc("solicitudes/"+r.id).update({estado:d.a==="ipok"?"aprobada":"rechazada",resuelve:who()});await logH(d.a==="ipok"?"precio_aprobado":"precio_rechazado",`${d.a==="ipok"?"Aprobó":"Rechazó"} el precio de ${nameOf(r.k)} a ${cop(r.nuevo)} pedido por ${r.por}`,[{l:nameOf(r.k),a:cop(r.actual),d:cop(r.nuevo)}]);await loadReq();renderPanel();return}
+ if(d.a==="cargo"){await carGo();return}
  if(d.a==="prdx"){await prdXl();return}
  if(d.a==="prdm"){if(+d.w===0){PRD.a=today().slice(0,8)+"01";PRD.b=today()}else{const[y,m]=today().split("-").map(Number),pm=new Date(y,m-2,1).toLocaleDateString("en-CA").slice(0,7);PRD.a=pm+"-01";PRD.b=mEnd(pm)}await prdLoad();return}
  if(d.a==="empo"){EMP.open=EMP.open===d.k?null:d.k;renderPanel();return}
@@ -3027,8 +3079,8 @@ document.addEventListener("click",async e=>{
  if(d.a==="preq"){const k=$("pk").value,n=num($("pn").value);if($("pn").value.trim()===""||n<0)return toast("Escriba el precio (puede ser 0).");await db.collection("solicitudes").add({k,nuevo:n,actual:P(k),por:who(),rol,estado:"pendiente",t:Date.now()});await logH("precio_solicitud",`Solicitó cambiar el precio de ${nameOf(k)} a ${cop(n)}`,[{l:nameOf(k),a:cop(P(k)),d:cop(n)}]);await loadReq();render()}
  if(d.a==="espadd"){const b=$("espb").value,n=($("espn").value||"").trim(),df=Math.abs(num($("espd").value))*+$("espt").value;if(!n||!df)return toast("Escriba el nombre y el ajuste (distinto de 0).");ESPC=[...ESPC,{k:"e"+Date.now().toString(36),n,base:b,dif:df}];await espSave();await logH("precio_cambio","Agregó producto especial "+n+" ("+sgn(df)+" sobre "+nameOf(b)+")",[]);render();return}
  if(d.a==="espdel"){const x=ESPC[+d.i];if(!x)return;ESPC=ESPC.filter((_,i)=>i!==+d.i);await espSave();await logH("precio_cambio","Quitó producto especial "+x.n,[]);render();return}
- if(d.a==="pset"){const k=$("pk").value,n=num($("pn").value);if($("pn").value.trim()===""||n<0)return toast("Escriba el precio (puede ser 0).");const o=P(k);PR[k]=n;await db.doc("precios/lista").set({p:PR});await logH("precio_cambio",`Cambió el precio de ${nameOf(k)} a ${cop(n)}`,[{l:nameOf(k),a:cop(o),d:cop(n)}]);render()}
- if(d.a==="ok"||d.a==="no"){const r=REQ.find(x=>x.id===d.id);if(!r)return;if(d.a==="ok"){PR[r.k]=r.nuevo;await db.doc("precios/lista").set({p:PR})}
+ if(d.a==="pset"){const k=$("pk").value,n=num($("pn").value);if($("pn").value.trim()===""||n<0)return toast("Escriba el precio (puede ser 0).");const o=P(k);await prSet(k,n);await logH("precio_cambio",`Cambió el precio de ${nameOf(k)} a ${cop(n)} (desde hoy)`,[{l:nameOf(k),a:cop(o),d:cop(n)}]);render()}
+ if(d.a==="ok"||d.a==="no"){const r=REQ.find(x=>x.id===d.id);if(!r)return;if(d.a==="ok")await prSet(r.k,r.nuevo);
   await db.doc("solicitudes/"+r.id).update({estado:d.a==="ok"?"aprobada":"rechazada",resuelve:who()});await logH(d.a==="ok"?"precio_aprobado":"precio_rechazado",`${d.a==="ok"?"Aprobó":"Rechazó"} el precio de ${nameOf(r.k)} a ${cop(r.nuevo)} pedido por ${r.por}`,[{l:nameOf(r.k),a:cop(r.actual),d:cop(r.nuevo)}]);await loadReq();render()}
  if(d.a==="cdel"){try{await db.doc("usuarios/"+d.id).delete();await logH("usuario_borrado","Quitó el acceso del usuario "+(U[d.id]?.usuario||d.id));await loadUsers();renderPanel()}catch(x){toast("No se pudo borrar: "+(x?.message||x))}}
  if(d.a==="cadd"){const id=$("cid").value.trim().toLowerCase(),pw=$("cpw").value,m=x=>{$("cmsg").textContent=x};
